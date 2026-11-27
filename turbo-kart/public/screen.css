@@ -1,0 +1,88 @@
+/* Pantalla del projector: mateix estil que el joc (style.css), mides grans en vh */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+
+button { cursor: pointer; border: 0; border-radius: 1.4vh; padding: 1.6vh 2vh; font-family: inherit; font-size: 2.4vh; font-weight: 700; color: #fff; background: rgba(255,255,255,.12); transition: transform .08s, background .2s; }
+button:active { transform: scale(.97); }
+button.primary { background: linear-gradient(135deg, #ff7a1f, #ff3d3d); box-shadow: 0 .8vh 2.6vh rgba(255,70,40,.35); }
+button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.bar { width: .9vh; align-self: stretch; border-radius: .5vh; background: var(--c); flex: none; }
+.nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Bàner d'estat */
+#status { position: fixed; top: 3vh; left: 50%; transform: translateX(-50%); z-index: 30; background: rgba(14,18,26,.9); border: 1px solid rgba(246,195,67,.5); color: #f6c343; padding: 1.4vh 3vh; border-radius: 99px; font-size: 3vh; font-weight: 700; }
+
+/* ---------- Sala ---------- */
+#lobby { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-columns: 1fr 1fr; gap: 4vh; padding: 4vh 5vw; align-items: center;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,.3), rgba(0,0,0,.7)); }
+.lb-join, .lb-side, .rs-main, .rs-join { background: rgba(14,18,26,.78); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.12); border-radius: 2.4vh; padding: 3.5vh; box-shadow: 0 2vh 6vh rgba(0,0,0,.45); }
+.lb-join { text-align: center; }
+h1 { margin: 0; font-size: 9vh; font-weight: 900; font-style: italic; letter-spacing: -.2vh; line-height: 1; }
+h1 span { color: #ff5a1f; margin-left: 1.2vh; }
+h2 { margin: 0 0 1.4vh; font-size: 3.6vh; }
+h2 small { color: #9aa7b8; font-weight: 600; font-size: 2.6vh; }
+.lb-code { font: 900 20vh/1 ui-monospace, monospace; letter-spacing: 3vh; margin-right: -3vh; color: #ff7a1f; text-shadow: 0 .6vh 0 rgba(0,0,0,.35); }
+.qr { display: inline-block; background: #fff; padding: 1.6vh; border-radius: 2vh; }
+.qr img { display: block; width: 30vh; height: 30vh; }
+.lb-help { color: #cbd5e1; font-size: 2.6vh; margin: 2vh 0 0; line-height: 1.35; }
+#lb-players { list-style: none; padding: 0; margin: 0 0 2.4vh; display: grid; grid-template-columns: 1fr 1fr; gap: .8vh; }
+#lb-players li { display: flex; align-items: center; gap: 1.2vh; padding: 1vh 1.4vh; border-radius: 1.4vh; background: rgba(255,255,255,.07); min-width: 0; }
+#lb-players li .nm { font-size: 3vh; }
+#lb-players li .tag { margin-left: auto; font-size: 1.9vh; color: #9aa7b8; white-space: nowrap; }
+#lb-players li.empty { grid-column: 1 / -1; color: #9aa7b8; font-size: 2.6vh; justify-content: center; }
+#lb-tracks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1vh; }
+.track { display: flex; flex-direction: column; gap: .6vh; text-align: left; padding: 1.4vh; border: .3vh solid transparent; }
+.track b { font-size: 2.3vh; }
+.track small { font-size: 1.7vh; color: #9aa7b8; font-weight: 500; }
+.track.sel { border-color: #ff7a1f; background: rgba(255,122,31,.25); }
+#lb-start { width: 100%; margin-top: 2.4vh; font-size: 3.4vh; padding: 2vh; }
+.lb-wait { text-align: center; color: #f6c343; font-size: 2.6vh; margin: 1.4vh 0 0; min-height: 3vh; }
+
+/* ---------- Cursa ---------- */
+#race { position: fixed; inset: 0; z-index: 5; pointer-events: none; text-shadow: 0 .3vh 1vh rgba(0,0,0,.7); }
+#hud-rank { list-style: none; margin: 0; padding: 0; position: absolute; top: 3vh; left: 2vw; width: max(32vw, 52vh); pointer-events: auto; }
+#hud-rank li { display: flex; align-items: center; gap: 1.2vh; font-size: 3.4vh; font-weight: 800; padding: .7vh 1.4vh; margin-bottom: .6vh; border-radius: 1.2vh; background: rgba(10,12,18,.6); cursor: pointer; }
+#hud-rank li:hover { background: rgba(255,122,31,.55); }
+#hud-rank li:first-child .n { color: #ffd54f; }
+#hud-rank .n { width: 4.4vh; text-align: right; font-style: italic; font-weight: 900; }
+#hud-rank .nm { flex: 1; }
+#hud-rank .lap { font-size: 2.6vh; color: #cbd5e1; font-weight: 700; white-space: nowrap; }
+#hud-rank .it { width: 4.4vh; text-align: center; }
+#hud-map { position: absolute; right: 2vw; bottom: 4vh; width: 34vh; height: 34vh; background: rgba(10,12,18,.45); border-radius: 2.4vh; }
+#hud-cam { position: absolute; bottom: 5vh; left: 50%; transform: translateX(-50%); font-size: 3.2vh; font-weight: 800; background: rgba(10,12,18,.6); padding: 1vh 2.4vh; border-radius: 99px; white-space: nowrap; }
+#hud-cam:empty { display: none; }
+#hud-keys { position: absolute; bottom: 1vh; left: 50%; transform: translateX(-50%); font-size: 1.7vh; color: #9aa7b8; white-space: nowrap; }
+
+/* Compte enrere, avisos i codi del racó */
+#countdown { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  font-size: 34vh; font-weight: 900; font-style: italic; color: #ffd54f; text-shadow: 0 1.2vh 0 rgba(0,0,0,.35), 0 0 6vh rgba(255,90,31,.7); }
+#countdown.pop { animation: pop .45s ease-out; }
+@keyframes pop { from { transform: scale(1.8); opacity: 0; } }
+#notices { position: fixed; top: 3vh; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; gap: 1vh; align-items: center; pointer-events: none; }
+.notice { background: rgba(14,18,26,.9); border: 1px solid rgba(255,255,255,.18); padding: 1.2vh 3vh; border-radius: 99px; font-size: 3.4vh; font-weight: 800; animation: tin .3s ease-out; transition: opacity .5s; }
+.notice.out { opacity: 0; }
+@keyframes tin { from { opacity: 0; transform: translateY(-1vh); } }
+#corner { position: fixed; top: 2vh; right: 2vw; z-index: 20; background: rgba(14,18,26,.8); border: 1px solid rgba(255,255,255,.15); padding: 1vh 2vh; border-radius: 1.4vh; font-size: 2.6vh; font-weight: 700; color: #cbd5e1; }
+
+/* ---------- Resultats ---------- */
+#results { position: fixed; inset: 0; z-index: 10; display: flex; gap: 4vh; padding: 4vh 5vw; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,.3), rgba(0,0,0,.7)); }
+.rs-main { flex: 0 1 110vh; text-align: center; }
+.rs-main h2 { font-size: 6vh; }
+.rs-join { text-align: center; width: 40vh; }
+#rs-podium { display: flex; align-items: flex-end; justify-content: center; gap: 2vh; margin: 2vh 0; }
+.step { width: 28vh; display: flex; flex-direction: column; align-items: center; gap: .6vh; min-width: 0; }
+.step .medal { font-size: 8vh; line-height: 1; }
+.step .nm { font-size: 3.6vh; max-width: 100%; }
+.step .time { font: 700 2.6vh ui-monospace, monospace; color: #cbd5e1; }
+.step .block { width: 100%; border-radius: 1.4vh 1.4vh 0 0; background: var(--c); border-top: .8vh solid rgba(255,255,255,.35); font-size: 6vh; font-weight: 900; font-style: italic; text-shadow: 0 .3vh .8vh rgba(0,0,0,.6); padding-top: 1vh; }
+.s1 .block { height: 22vh; } .s2 .block { height: 15vh; } .s3 .block { height: 10vh; }
+#rs-rest { list-style: none; padding: 0; margin: 0 auto; max-width: 80vh; }
+#rs-rest li { display: flex; align-items: center; gap: 1.2vh; padding: 1vh 1.6vh; border-radius: 1.2vh; background: rgba(255,255,255,.07); margin-bottom: .6vh; font-size: 2.8vh; text-align: left; }
+#rs-rest .n { width: 3.6vh; text-align: right; color: #9aa7b8; }
+#rs-rest .nm { flex: 1; }
+#rs-rest .time { font-family: ui-monospace, monospace; color: #cbd5e1; }
+#rs-back { margin-top: 2.4vh; font-size: 3.2vh; padding: 1.8vh 5vh; }

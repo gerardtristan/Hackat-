@@ -23,9 +23,12 @@ app.get('/favicon.ico', (req, res) => res.status(204).end()); // sense icona: ev
 app.use(express.static(PUBLIC));
 
 const server = http.createServer(app);
-const io = new Server(server, { pingInterval: 10000, pingTimeout: 5000 }); // detecta mòbils perduts en ~15 s
+// destroyUpgrade: false perquè Socket.IO no talli els WebSockets del kart
+const io = new Server(server, { pingInterval: 10000, pingTimeout: 5000, destroyUpgrade: false }); // detecta mòbils perduts en ~15 s
 rooms.attach(io);
 // Ales de Cendra, el segon joc de la web: tot sota /ales i el namespace "/ales"
 require('../ales-de-cendra/server').mount(app, io);
+// Turbo Kart, el tercer joc: tot sota /kart; el seu WebSocket és qualsevol upgrade que no sigui /socket.io
+require('../turbo-kart/server').mount(app, server);
 
 server.listen(PORT, () => console.log(`Tankada a http://localhost:${PORT}`));

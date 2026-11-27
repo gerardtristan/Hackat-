@@ -1,0 +1,19 @@
+{
+  "name": "turbo-kart-online",
+  "version": "1.0.0",
+  "description": "Joc de karts multijugador en línia i en temps real (Node.js + WebSockets + Three.js)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "three": "0.160.0",
+    "ws": "^8.18.0"
+  }
+}

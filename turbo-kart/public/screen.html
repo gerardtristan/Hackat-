@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d1117">
+  <title>Turbo Kart · Pantalla</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏎️</text></svg>">
+  <script>
+    // Si alguna cosa peta, es mostra l'error a la pantalla
+    (function () {
+      function show(msg) {
+        var d = document.getElementById('fatal');
+        if (!d) { d = document.createElement('div'); d.id = 'fatal'; d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#b71c1c;color:#fff;padding:12px 14px;border-radius:12px;font:16px/1.4 system-ui,sans-serif;white-space:pre-wrap;max-height:40vh;overflow:auto'; (document.body || document.documentElement).appendChild(d); }
+        d.textContent = '⚠ Error de la pantalla:\n' + msg;
+      }
+      window.addEventListener('error', function (e) { show((e.message || 'Error') + (e.filename ? '\n' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+      window.addEventListener('unhandledrejection', function (e) { show('Promesa: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+    })();
+  </script>
+  <link rel="stylesheet" href="screen.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="status" class="hidden"></div>
+
+  <!-- Sala d'espera -->
+  <section id="lobby" class="hidden">
+    <div class="lb-join">
+      <h1>TURBO<span>KART</span></h1>
+      <div class="lb-code" id="lb-code">····</div>
+      <div class="qr"><img id="lb-qr" alt="QR per entrar a la sala"></div>
+      <p class="lb-help" id="lb-help"></p>
+    </div>
+    <div class="lb-side">
+      <h2>Pilots <small id="lb-count"></small></h2>
+      <ul id="lb-players"></ul>
+      <h2>Circuit</h2>
+      <div id="lb-tracks"></div>
+      <button id="lb-start" class="primary" disabled>Començar cursa</button>
+      <p class="lb-wait" id="lb-wait"></p>
+    </div>
+  </section>
+
+  <!-- Cursa -->
+  <section id="race" class="hidden">
+    <ol id="hud-rank"></ol>
+    <canvas id="hud-map" width="400" height="400"></canvas>
+    <div id="hud-cam"></div>
+    <div id="hud-keys">A auto · V aèria · C corba · 1–0 seguir · ←/→ · F pantalla completa</div>
+  </section>
+
+  <div id="countdown" class="hidden"></div>
+  <div id="notices"></div>
+  <div id="corner" class="hidden"></div>
+
+  <!-- Resultats -->
+  <section id="results" class="hidden">
+    <div class="rs-main">
+      <h2>🏁 Resultats</h2>
+      <div id="rs-podium"></div>
+      <ol id="rs-rest"></ol>
+      <button id="rs-back" class="primary">Tornar a la sala</button>
+    </div>
+    <div class="rs-join">
+      <div class="qr"><img id="rs-qr" alt="QR per entrar a la sala"></div>
+      <p class="lb-help" id="rs-help"></p>
+    </div>
+  </section>
+
+  <script type="module" src="screen.js"></script>
+</body>
+</html>
