@@ -14,7 +14,7 @@ Joc ORIGINAL de batalla de tancs vist des de dalt, multijugador en temps real (n
 - server/index.js: Express + Socket.IO; rutes /, /screen, /play; /health respon "ok"; serveix public/ estàtic.
 - server/rooms.js: sales, entrada, reconnexió, espera. server/game.js: bucle, física, bales, rondes. server/map.js: mapa fix.
 - public/shared/colors.js, public/shared/draw.js: colors i dibuix comú de mapa, tanc i bala (els fan servir screen, play i web).
-- public/screen/ (index.html, screen.js) · public/play/ (index.html, play.js) · public/index.html, public/landing.css, public/assets/.
+- public/screen/ (index.html, screen.js) · public/play/ (index.html, play.js) · public/index.html, public/landing.css, public/landing.js, public/assets/ (web de la companya).
 - tests/sim.js (prova automàtica amb socket.io-client) · README.md · DECISIONS.md.
 
 ## Regles del joc
@@ -63,8 +63,10 @@ servidor->sala      event {type:"hit",victim,by} | {type:"round_end",winner} | {
 - Bloqueig total: viewport user-scalable=no i maximum-scale=1, touch-action:none, overscroll-behavior:none, user-select:none, preventDefault a touchstart/touchmove amb {passive:false}, height 100dvh. En vertical: "Gira el mòbil". requestFullscreen si existeix, sense petar a iPhone.
 
 ## Web (/)
-- Responsive, mobile-first. Hero amb logo de text TANKADA, frase "Batalla de tancs al projector. El teu mòbil és el comandament." i dos botons grans (en mòbil destaca "Uneix-te"). Fons amb tancs decoratius en canvas fent servir shared/.
-- Seccions: Com es juga (3 passos amb SVG), Captures (assets/screen.png i assets/phone.png), Tràiler (video muted loop playsinline a assets/trailer.mp4 amb pòster), Regles, Com està fet (mòbils -> servidor Render -> pantalla, i l'ús d'IA), peu amb "Hackató UAB 2026".
+- La web pública DEFINITIVA és la de la companya (integrada des de "Archive - Web publica.zip"): public/index.html, public/landing.css, public/landing.js (carregats des de l'arrel: /landing.css, /landing.js) i imatges a public/assets/.
+- És independent del joc: no fa servir shared/ ni Socket.IO. /screen i /play no carreguen res de la web.
+- NO es redissenya: mantén el seu disseny i els seus textos. Només canvis de manteniment (enllaços, paths, imatges reals quan n'hi hagi).
+- El seu formulari "Uneix-te" accepta qualsevol lletra i porta a /play?code=XXXX; /play ja diu "Aquesta sala no existeix" si el codi no és vàlid.
 
 ## Com treballem
 - Canvis petits i provats. Toca només els fitxers que et toquen. No reescriguis el que ja funciona.
@@ -73,6 +75,6 @@ servidor->sala      event {type:"hit",victim,by} | {type:"round_end",winner} | {
 - npm test (tests/sim.js) ha de passar abans de cada commit.
 
 ## Agents
-- Subagents a .claude/agents/: backend (server/, package.json), pantalla (public/screen/, public/shared/), mobil (public/play/; llegeix shared però no el modifica), web (public/index.html, landing.css, assets/), revisor (només lectura i Bash).
+- Subagents a .claude/agents/: backend (server/, package.json), pantalla (public/screen/, public/shared/), mobil (public/play/; llegeix shared però no el modifica), web (només MANTÉ la web de la companya: public/index.html, landing.css, landing.js, assets/; no la redissenya), revisor (només lectura i Bash).
 - Cada agent llegeix CLAUDE.md, no toca res fora de la seva carpeta (si li cal, ho diu a l'informe), no fa commits, i acaba amb un informe de 6 línies: fitxers, què fa, esdeveniments que envia i rep, com provar-ho, dubtes.
 - El pilot (conversa principal) reparteix tasques en onades paral·leles, integra, escriu tests/sim.js, fa els commits i push.
