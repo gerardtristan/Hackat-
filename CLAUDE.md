@@ -1,0 +1,78 @@
+# Tankada
+Joc ORIGINAL de batalla de tancs vist des de dalt, multijugador en temps real (nom, art i mapa propis; no copiïs cap joc existent). Hackató UAB de 2h30.
+- /screen: pantalla gran al projector. Crea sala (codi de 4 lletres + QR), sala d'espera, partida sencera vista des de dalt i marcador.
+- /play: el mòbil és el comandament. Entra amb codi + nom i se li assigna un color.
+- /: web de presentació amb botons "Crear partida" (/screen) i "Uneix-te" (/play).
+- Una sola URL pública a Render (un sol servei Node). Repo GitHub: origin (gerardtristan/Hackat-).
+
+## Stack
+- Node.js 18+, Express 5, Socket.IO 4. PORT = process.env.PORT || 3000.
+- Frontend: HTML, CSS i JS pla, sense frameworks ni bundler. Llibreries només per CDN (QR: qrcodejs de cdnjs). Socket.IO client: /socket.io/socket.io.js.
+- Sales en memòria (Map), sense base de dades. El servidor és autoritatiu (bucle de 30 Hz per sala); els clients només envien inputs i dibuixen.
+
+## Carpetes
+- server/index.js: Express + Socket.IO; rutes /, /screen, /play; /health respon "ok"; serveix public/ estàtic.
+- server/rooms.js: sales, entrada, reconnexió, espera. server/game.js: bucle, física, bales, rondes. server/map.js: mapa fix.
+- public/shared/colors.js, public/shared/draw.js: colors i dibuix comú de mapa, tanc i bala (els fan servir screen, play i web).
+- public/screen/ (index.html, screen.js) · public/play/ (index.html, play.js) · public/index.html, public/landing.css, public/assets/.
+- tests/sim.js (prova automàtica amb socket.io-client) · README.md · DECISIONS.md.
+
+## Regles del joc
+- 2 a 8 jugadors. 8 colors fixos per ordre d'entrada. 9è jugador: join:error "full" ("Sala plena"). Qui entra a mitja ronda espera la següent (waiting:true). Reconnexió pel mateix nom: conserva color i punts. Nom repetit amb el jugador encara connectat: "name_taken".
+- Mapa fix de 24x14 rajoles de 40 px (960x560), amb vora i 6-8 parets interiors simètriques, i 8 punts de sortida.
+- Tanc = cercle de radi 14. Gira a 3 rad/s, avança a 110 px/s. Llisca per les parets (col·lisió X i Y per separat).
+- Bales a 260 px/s, surten a 20 px del centre del tanc. Reboten 1 vegada; al segon impacte desapareixen. Vida màxima 4 s. Màxim 3 bales vives per tanc. 1 impacte mata, també la bala pròpia (ignorada els primers 0,15 s). Bala contra bala: desapareixen totes dues.
+- Ronda: l'últim viu suma 1 punt (si no en queda cap, empat: winner null). Després: 3 s de rètol (round_end), recol·locació i compte enrere de 3 s (countdown) sense poder moure's. Guanya qui arriba primer a 5 punts (game_over). "Tornar a jugar" (game:restart) posa els punts a zero.
+- Si un jugador es desconnecta en plena ronda, el seu tanc mor.
+- Angle 0 = mirant a la dreta (+x); y creix cap avall. Avançar: x += cos(a)*v, y += sin(a)*v.
+
+## Protocol Socket.IO (és el contracte; NO el canviïs)
+```
+pantalla->servidor  screen:create {}            servidor->pantalla  room:created {code}
+mòbil->servidor     player:join {code,name}     servidor->mòbil     join:ok {id,color,waiting} | join:error {reason:"no_room"|"full"|"name_taken"}
+servidor->sala      lobby {players:[{id,name,color,score,connected}]}
+pantalla->servidor  game:start {} (mínim 2 jugadors)     pantalla->servidor game:restart {}
+mòbil->servidor     input {turn:-1..1, move:-1..1, fire:bool}  (només quan canvia, com a màxim cada 50 ms; el servidor tracta fire com a flanc false->true)
+servidor->sala      map {w:24,h:14,tile:40,walls:["1111...",...]}  (un cop, a game:start i a cada ronda)
+servidor->sala      state {t, p:[[id,x,y,angle,alive],...], b:[[x,y],...], s:"lobby"|"countdown"|"playing"|"round_end"|"game_over"}  (30 per segon, x i y enters, angle amb 2 decimals)
+servidor->sala      event {type:"hit",victim,by} | {type:"round_end",winner} | {type:"game_over",winner}
+```
+- "sala" = la room de Socket.IO amb el codi (pantalla + mòbils). id = identificador del jugador (estable en reconnexions). winner = id del jugador o null.
+- walls: 14 strings de 24 caràcters, "1" = paret, "0" = terra.
+- alive al state: 1 o 0 (o true/false; els clients han d'acceptar tots dos).
+
+## Estil
+- Fons #14161a, terra #2e3a2a amb quadrícula subtil, parets #c9b48a amb vora fosca, accent #ffcc33.
+- Tancs (per ordre): #e6194b #3cb44b #4363d8 #ffe119 #f58231 #911eb4 #42d4f4 #f032e6.
+- Títols "Russo One", text "Inter" (Google Fonts). Estil pla, tipus pictograma militar, cantonades de 6 px.
+- Tots els textos en català, curts i en imperatiu.
+
+## Pantalla (/screen)
+- En connectar envia screen:create. Codi molt gran + QR cap a location.origin+"/play?code=CODI", llista de jugadors (color, nom, punts, gris si desconnectat) i botó "Començar" (desactivat amb menys de 2 jugadors connectats).
+- Partida: canvas a pantalla completa que escala el món mantenint proporcions, requestAnimationFrame interpolant entre els dos últims state; marcador lateral; codi petit a dalt.
+- Rètols: compte enrere 3-2-1, "X guanya la ronda", pantalla final amb guanyador i "Tornar a jugar". Petit esclat quan mor un tanc. Sons amb Web Audio i botó per silenciar.
+- Mode ?fake=1 amb dades falses per provar sense servidor. Si el socket triga a connectar: "Despertant el servidor...".
+
+## Mòbil (/play)
+- Formulari: codi (majúscules, pre-omplert amb ?code=) i nom (màx. 12 caràcters, recordat amb localStorage). Errors en català. Pantalla d'espera del meu color. Si el socket es reconnecta, torna a enviar player:join.
+- Vista de joc horitzontal a pantalla completa, fons #14161a:
+  - Centre: PERISCOPI, canvas circular (90% de l'alçada) amb vora de visor. Dibuixa amb shared/draw.js la zona al voltant del meu tanc (~6 rajoles de radi), centrada i girada perquè el canó apunti SEMPRE amunt (translate al centre, rotate(-angle-PI/2), translate(-x,-y)), clip circular, punt de mira fix i marques de distància.
+  - Esquerra: joystick virtual (move = -dy, turn = dx, zona morta 20%). Dreta: botó "FOC" gran del meu color. Multitouch amb identificadors dels tocs.
+  - Franja a dalt amb nom i punts. Mort: periscopi en gris amb "Eliminat". Compte enrere i resultats al periscopi.
+  - Vibració en morir ([200,100,200]) i curta en fer un impacte, només si navigator.vibrate existeix.
+- Bloqueig total: viewport user-scalable=no i maximum-scale=1, touch-action:none, overscroll-behavior:none, user-select:none, preventDefault a touchstart/touchmove amb {passive:false}, height 100dvh. En vertical: "Gira el mòbil". requestFullscreen si existeix, sense petar a iPhone.
+
+## Web (/)
+- Responsive, mobile-first. Hero amb logo de text TANKADA, frase "Batalla de tancs al projector. El teu mòbil és el comandament." i dos botons grans (en mòbil destaca "Uneix-te"). Fons amb tancs decoratius en canvas fent servir shared/.
+- Seccions: Com es juga (3 passos amb SVG), Captures (assets/screen.png i assets/phone.png), Tràiler (video muted loop playsinline a assets/trailer.mp4 amb pòster), Regles, Com està fet (mòbils -> servidor Render -> pantalla, i l'ús d'IA), peu amb "Hackató UAB 2026".
+
+## Com treballem
+- Canvis petits i provats. Toca només els fitxers que et toquen. No reescriguis el que ja funciona.
+- Codi curt i llegible, amb comentaris breus en català. No canviïs el protocol.
+- Si una cosa encalla més de 10 minuts, simplifica-la i apunta-ho a DECISIONS.md.
+- npm test (tests/sim.js) ha de passar abans de cada commit.
+
+## Agents
+- Subagents a .claude/agents/: backend (server/, package.json), pantalla (public/screen/, public/shared/), mobil (public/play/; llegeix shared però no el modifica), web (public/index.html, landing.css, assets/), revisor (només lectura i Bash).
+- Cada agent llegeix CLAUDE.md, no toca res fora de la seva carpeta (si li cal, ho diu a l'informe), no fa commits, i acaba amb un informe de 6 línies: fitxers, què fa, esdeveniments que envia i rep, com provar-ho, dubtes.
+- El pilot (conversa principal) reparteix tasques en onades paral·leles, integra, escriu tests/sim.js, fa els commits i push.
