@@ -1,0 +1,23 @@
+// Servidor de Tankada: Express per a les pàgines i Socket.IO per al joc
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { Server } = require('socket.io');
+const rooms = require('./rooms');
+
+const PORT = process.env.PORT || 3000;
+const PUBLIC = path.join(__dirname, '..', 'public');
+
+const app = express();
+app.get('/', (req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
+app.get('/screen', (req, res) => res.sendFile(path.join(PUBLIC, 'screen', 'index.html')));
+app.get('/play', (req, res) => res.sendFile(path.join(PUBLIC, 'play', 'index.html')));
+app.get('/health', (req, res) => res.send('ok'));
+app.get('/favicon.ico', (req, res) => res.status(204).end()); // sense icona: evita el 404 a la consola
+app.use(express.static(PUBLIC));
+
+const server = http.createServer(app);
+const io = new Server(server);
+rooms.attach(io);
+
+server.listen(PORT, () => console.log(`Tankada a http://localhost:${PORT}`));

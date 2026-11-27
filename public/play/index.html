@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14161a">
+  <title>Tankada · Comandament</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Russo+One&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #14161a; --accent: #ffcc33; --me: #ffcc33; --text: #f2f2f2; --muted: #8a8f99; --line: #2a2e35; }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font: 16px/1.4 Inter, system-ui, sans-serif; }
+    body { min-height: 100dvh; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
+    h1, .big { font-family: "Russo One", sans-serif; font-weight: 400; letter-spacing: .04em; }
+
+    .screen { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 20px;
+      padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; }
+
+    /* Formulari d'entrada */
+    .logo { font-size: 40px; color: var(--accent); text-align: center; }
+    .sub { text-align: center; color: var(--muted); }
+    form { display: flex; flex-direction: column; gap: 14px; }
+    label { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    input { width: 100%; margin-top: 6px; padding: 14px; font: 600 18px Inter, sans-serif; /* >=16px: iOS no fa zoom */
+      color: var(--text); background: #1d2026; border: 2px solid var(--line); border-radius: 6px; outline: none; }
+    input:focus { border-color: var(--accent); }
+    #code { font-family: "Russo One", sans-serif; font-size: 28px; letter-spacing: .4em; text-align: center; text-transform: uppercase; }
+    button { padding: 16px; font: 400 22px "Russo One", sans-serif; color: var(--bg); background: var(--accent);
+      border: 0; border-radius: 6px; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    .error { min-height: 1.4em; color: #ff6b6b; font-weight: 600; text-align: center; }
+
+    /* Pantalla d'espera, tenyida amb el meu color */
+    #wait { text-align: center; align-items: center; }
+    .badge { width: 120px; height: 120px; border-radius: 50%; background: var(--me); position: relative; }
+    .badge::after { content: ""; position: absolute; left: 50%; top: -18px; width: 22px; height: 70px;
+      margin-left: -11px; background: var(--me); border-radius: 6px; } /* canó del pictograma */
+    #waitName { font-size: 36px; color: var(--me); word-break: break-word; }
+    .card { width: 100%; padding: 16px; border: 2px solid var(--me); border-radius: 6px; }
+    .stats { display: flex; justify-content: space-around; }
+    .stats b { display: block; font: 400 32px "Russo One", sans-serif; color: var(--me); }
+    .stats span { font-size: 13px; color: var(--muted); }
+    #players { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    #players li { padding: 4px 10px; border-radius: 6px; background: #1d2026; font-size: 14px; }
+    #players li.off { opacity: .4; }
+    #players i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+    /* Vista de joc (onada 2) */
+    #game { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+      background: var(--bg); touch-action: none; user-select: none; -webkit-user-select: none; }
+    #hud { position: absolute; top: 0; left: 0; right: 0; padding: 6px 12px; display: flex; justify-content: space-between; }
+    #hudName { color: var(--me); }
+    #scope { height: 90dvh; aspect-ratio: 1; border-radius: 50%; border: 4px solid var(--line); }
+    #joy { justify-self: center; width: 140px; height: 140px; border-radius: 50%; border: 2px solid var(--line); }
+    #fire { justify-self: center; width: 130px; height: 130px; border-radius: 50%; background: var(--me); font-size: 28px; }
+  </style>
+</head>
+<body>
+  <!-- 1. Entrada -->
+  <section id="join" class="screen">
+    <h1 class="logo">TANKADA</h1>
+    <p class="sub">Entra a la sala del projector</p>
+    <form id="joinForm" autocomplete="off">
+      <label>Codi
+        <input id="code" maxlength="4" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="ABCD" required>
+      </label>
+      <label>Nom
+        <input id="name" maxlength="12" autocapitalize="words" spellcheck="false" placeholder="El teu nom" required>
+      </label>
+      <button id="joinBtn" type="submit">Entra</button>
+      <p id="error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- 2. Espera -->
+  <section id="wait" class="screen" hidden>
+    <div class="badge"></div>
+    <h1 id="waitName" class="big"></h1>
+    <p id="waitMsg"></p>
+    <div class="card">
+      <div class="stats">
+        <div><b id="myScore">0</b><span>punts</span></div>
+        <div><b id="nPlayers">0</b><span>jugadors</span></div>
+      </div>
+    </div>
+    <ul id="players"></ul>
+  </section>
+
+  <!-- 3. Joc: placeholder per a l'onada 2 (joystick, periscopi, FOC) -->
+  <section id="game" hidden>
+    <div id="hud"><span id="hudName" class="big"></span><span><b id="hudScore">0</b> punts</span></div>
+    <div id="joy"></div>
+    <canvas id="scope" width="400" height="400"></canvas>
+    <button id="fire" type="button">FOC</button>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/shared/colors.js"></script>
+  <script src="/shared/draw.js"></script>
+  <script src="/play/play.js"></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tankada · Batalla de tancs al projector</title>
+  <meta name="description" content="Batalla de tancs al projector. El teu mòbil és el comandament.">
+  <meta name="theme-color" content="#14161a">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Russo+One&display=swap">
+  <link rel="stylesheet" href="/landing.css">
+</head>
+<body>
+  <a class="skip" href="#com-es-juga">Salta al contingut</a>
+
+  <header class="hero">
+    <canvas id="hero-bg" aria-hidden="true"></canvas>
+    <div class="hero-in">
+      <h1 class="logo">TANKADA</h1>
+      <p class="tagline">Batalla de tancs al projector. El teu mòbil és el comandament.</p>
+      <div class="ctas">
+        <a class="btn btn-join" href="/play">Uneix-te</a>
+        <a class="btn btn-create" href="/screen">Crear partida</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="com-es-juga">
+      <h2>Com es juga</h2>
+      <ol class="steps">
+        <li>
+          <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="34" rx="4"/><path d="M24 54h16M32 44v10"/><circle cx="22" cy="27" r="5" class="fill"/><circle cx="42" cy="27" r="5" class="fill"/></svg>
+          <h3>Obre la pantalla</h3>
+          <p>Prem «Crear partida» a l'ordinador del projector.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="4" width="28" height="56" rx="4"/><path d="M26 16h5v5h-5zM33 16h5v5h-5zM26 23h5v5h-5zM36 26h2v2h-2z" class="fill"/><path d="M26 40h12M26 47h8"/></svg>
+          <h3>Escaneja el QR</h3>
+          <p>O entra el codi de 4 lletres al mòbil i posa't un nom.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="34" r="16"/><path d="M32 34V8" class="thick"/><circle cx="32" cy="34" r="5" class="fill"/><path d="M8 58h48"/></svg>
+          <h3>Juga</h3>
+          <p>Mou-te amb el joystick, dispara amb FOC. Sigues l'últim en peu.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="captures">
+      <h2>Captures</h2>
+      <div class="shots">
+        <figure>
+          <img src="assets/screen.png" width="960" height="560" loading="lazy" alt="Pantalla del projector: mapa vist des de dalt amb tancs de colors i el marcador al costat.">
+          <figcaption>La pantalla gran</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/phone.png" width="800" height="400" loading="lazy" alt="Mòbil en horitzontal: joystick a l'esquerra, periscopi circular al centre i botó FOC a la dreta.">
+          <figcaption>El comandament</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="trailer">
+      <h2>Tràiler</h2>
+      <!-- preload none: el vídeo encara no existeix i així no surten errors de consola -->
+      <video muted loop playsinline controls preload="none" poster="assets/poster.png" src="assets/trailer.mp4" width="1280" height="720">
+        El teu navegador no reprodueix vídeo.
+      </video>
+    </section>
+
+    <section id="regles">
+      <h2>Regles</h2>
+      <ul class="rules">
+        <li>Juga de 2 a 8 persones. Cadascú té un color fix.</li>
+        <li>Un impacte et mata. Compte: la teva bala també.</li>
+        <li>Les bales reboten un cop a les parets. Màxim 3 alhora.</li>
+        <li>Queda't l'últim viu i guanya la ronda.</li>
+        <li>Arriba primer a 5 punts i guanya la partida.</li>
+        <li>Si et desconnectes, entra amb el mateix nom: conserves color i punts.</li>
+      </ul>
+    </section>
+
+    <section id="com-esta-fet">
+      <h2>Com està fet</h2>
+      <div class="arch" role="img" aria-label="Esquema: els mòbils envien ordres al servidor a Render, i el servidor envia l'estat del joc a la pantalla 30 vegades per segon.">
+        <div class="node"><strong>Mòbils</strong><span>joystick i FOC</span></div>
+        <div class="arrow" aria-hidden="true">inputs</div>
+        <div class="node node-hub"><strong>Servidor Render</strong><span>Node + Socket.IO, 30 Hz</span></div>
+        <div class="arrow" aria-hidden="true">estat</div>
+        <div class="node"><strong>Pantalla</strong><span>projector</span></div>
+      </div>
+      <p>El servidor és qui mana: rep els moviments dels mòbils, calcula la física i envia l'estat a tothom. Els clients només dibuixen.</p>
+      <p>Ho hem fet amb Claude Code. Un agent pilot reparteix la feina a subagents, un per carpeta (servidor, pantalla, mòbil, web), que treballen en onades paral·leles. Després un revisor ho prova tot i el pilot ho integra.</p>
+    </section>
+  </main>
+
+  <footer>Hackató UAB 2026</footer>
+
+  <script src="/shared/colors.js" defer></script>
+  <script src="/shared/draw.js" defer></script>
+  <script src="assets/landing.js" defer></script>
+</body>
+</html>

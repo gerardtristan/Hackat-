@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tankada · Pantalla</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Russo+One&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #14161a; color: #e9e6dc; font-family: 'Inter', sans-serif; }
+    h1, h2, .code, button { font-family: 'Russo One', sans-serif; }
+    .hidden { display: none !important; }
+    #status { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #2a2d33; padding: 8px 16px; border-radius: 6px; font-size: 18px; }
+
+    /* Sala d'espera */
+    #lobby { min-height: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 48px; align-items: center; }
+    .logo { color: #ffcc33; font-size: 40px; letter-spacing: 4px; margin: 0 0 24px; }
+    .label { font-size: 22px; opacity: .7; margin: 0; }
+    .code { font-size: 180px; line-height: 1; color: #ffcc33; letter-spacing: 16px; margin: 8px 0 24px; }
+    .join { font-size: 26px; margin: 0 0 24px; }
+    .join b { color: #ffcc33; }
+    #qr { background: #fff; padding: 12px; border-radius: 6px; display: inline-block; }
+    #qr img, #qr canvas { display: block; }
+    h2 { font-size: 32px; margin: 0 0 16px; }
+    #players { list-style: none; padding: 0; margin: 0 0 32px; display: grid; gap: 10px; }
+    #players li { display: flex; align-items: center; gap: 14px; background: #1f2227; border-radius: 6px; padding: 12px 16px; font-size: 26px; }
+    #players li.off { opacity: .35; filter: grayscale(1); }
+    #players .sw { width: 28px; height: 28px; border-radius: 6px; flex: none; }
+    #players .name { flex: 1; font-weight: 600; }
+    #players .pts { color: #ffcc33; font-weight: 700; }
+    .empty { opacity: .5; font-size: 22px; }
+    #start { background: #ffcc33; color: #14161a; border: 0; border-radius: 6px; font-size: 32px; padding: 18px 48px; cursor: pointer; }
+    #start:disabled { background: #3a3d44; color: #8a8d94; cursor: not-allowed; }
+    .hint { font-size: 18px; opacity: .6; margin-top: 12px; }
+
+    /* Partida (onada 2) */
+    #game { position: fixed; inset: 0; }
+    #game canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <div id="status">Despertant el servidor...</div>
+
+  <section id="lobby">
+    <div>
+      <h1 class="logo">TANKADA</h1>
+      <p class="label">Codi de la sala</p>
+      <div class="code" id="code">····</div>
+      <p class="join">Entra a <b id="url"></b> i escriu el codi</p>
+      <div id="qr"></div>
+    </div>
+    <div>
+      <h2>Jugadors</h2>
+      <ul id="players"></ul>
+      <button id="start" disabled>Començar</button>
+      <p class="hint" id="hint">Calen 2 jugadors connectats</p>
+    </div>
+  </section>
+
+  <section id="game" class="hidden">
+    <canvas id="canvas"></canvas>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="/shared/colors.js"></script>
+  <script src="/shared/draw.js"></script>
+  <script src="/screen/screen.js"></script>
+</body>
+</html>

@@ -7,3 +7,7 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Express 5:** npm instal·la la versió 5; les rutes simples que fem servir funcionen igual.
 - **Subagents:** els agents personalitzats de .claude/agents/ no estan carregats en aquesta sessió; fem servir subagents generals amb les instruccions de cada agent enganxades al principi.
 - **alive al state:** el servidor envia 1/0; els clients accepten també true/false.
+- **Pantalla que es reconnecta:** crea una sala nova (els mòbils han de tornar a entrar amb el codi nou). És el més simple.
+- **Tràiler:** `<video preload="none">` perquè no demani trailer.mp4 fins que algú premi play (encara no hi ha vídeo).
+- **favicon.ico:** el servidor respon 204 per evitar un 404 a la consola.
+- **Reconnexió ràpida:** si un mòbil torna a entrar abans que el servidor detecti la desconnexió (~20 s), rep name_taken. Es revisa a l'onada 3 (robustesa).
