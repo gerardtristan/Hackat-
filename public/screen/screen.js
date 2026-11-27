@@ -11,16 +11,22 @@
   var prev = null, cur = null; // dos últims state, amb .at = temps d'arribada
   var countdownAt = 0;     // quan ha entrat a countdown
   var roundMsg = null;     // {text, until}
-  var lastHit = null;      // onada 3: esclat i so
+  var booms = [];          // esclats actius {x, y, at}
+  var connected = false;
+  var lastBeep = 0;        // últim número del compte enrere que ha sonat
 
   $('url').textContent = location.origin + '/play';
 
   // En cada connexió (també reconnexions) demanem sala nova
+  // Render free tarda 30-50 s a despertar: avisem si no connecta en 1 s
+  setTimeout(function () { if (!connected) $('status').classList.remove('hidden'); }, 1000);
   socket.on('connect', function () {
+    connected = true;
     $('status').classList.add('hidden');
     socket.emit('screen:create', {});
   });
   socket.on('disconnect', function () {
+    connected = false;
     $('status').textContent = 'Connexió perduda. Reconnectant...';
     $('status').classList.remove('hidden');
   });
@@ -74,8 +80,9 @@
       .forEach(function (p) { sc.appendChild(playerRow(p, p.score)); });
   }
 
-  $('start').onclick = function () { socket.emit('game:start', {}); };
-  $('restart').onclick = function () { socket.emit('game:restart', {}); };
+  // Els clics són gestos d'usuari: hi creem/reprenem l'AudioContext
+  $('start').onclick = function () { audio(); socket.emit('game:start', {}); };
+  $('restart').onclick = function () { audio(); socket.emit('game:restart', {}); };
 
   function showLobby() {
     $('lobby').classList.remove('hidden');
@@ -96,16 +103,20 @@
   socket.on('state', function (st) {
     st.at = performance.now();
     if (st.s === 'countdown' && (!cur || cur.s !== 'countdown')) countdownAt = st.at;
+    if (st.s === 'playing' && cur && cur.s === 'countdown') tone(880, 0.25, 'square', 0.12);
+    if (st.s === 'playing' && cur && st.b.length > cur.b.length) shot();
     prev = cur;
     cur = st;
-    if (st.s === 'lobby') showLobby();
+    if (st.s === 'lobby') showLobby(); // la sala ha tornat a lobby
   });
 
   socket.on('event', function (ev) {
     if (ev.type === 'hit') onHit(ev);
     else if (ev.type === 'round_end') {
       roundMsg = { text: ev.winner == null ? 'Empat' : nameOf(ev.winner) + ' guanya la ronda', until: performance.now() + 3000 };
+      fanfare([523, 659, 784]);
     } else if (ev.type === 'game_over') {
+      fanfare([523, 659, 784, 1047, 784, 1047]);
       var p = byId(ev.winner);
       $('winner').textContent = p ? p.name : 'Empat';
       $('winner').style.color = p ? p.color : '#ffcc33';
@@ -113,8 +124,100 @@
     }
   });
 
-  // Ganxo per a l'onada 3 (esclat i so)
-  function onHit(ev) { lastHit = ev; }
+  // Esclat a l'última posició coneguda del tanc mort (by pot ser null)
+  function onHit(ev) {
+    boom();
+    var q = cur && cur.p.find(function (q) { return q[0] === ev.victim; });
+    if (q) booms.push({ x: q[1], y: q[2], at: performance.now() });
+  }
+
+  // Esclat de ~0,6 s: anell que creix i partícules radials en colors càlids
+  var BOOM_MS = 600;
+  function drawBooms(now) {
+    booms = booms.filter(function (e) { return now - e.at < BOOM_MS; });
+    booms.forEach(function (e) {
+      var k = (now - e.at) / BOOM_MS;
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = '#ffcc33';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 18 * (1 - k), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f58231';
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 10 + 30 * k, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#e6194b';
+      for (var i = 0; i < 12; i++) {
+        var a = i * Math.PI / 6 + e.at % 1, r = 8 + 40 * k;
+        ctx.fillRect(e.x + Math.cos(a) * r - 2, e.y + Math.sin(a) * r - 2, 4, 4);
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // --- So amb Web Audio (sense fitxers) ---
+  var ac = null;
+  var muted = false;
+  try { muted = localStorage.getItem('tk_muted') === '1'; } catch (e) {}
+  function audio() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (e) {}
+  }
+  function canPlay() { return !muted && ac && ac.state === 'running'; }
+  // Nota simple que s'apaga; delay en segons
+  function tone(freq, dur, type, vol, delay) {
+    if (!canPlay()) return;
+    var t = ac.currentTime + (delay || 0);
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(t);
+    o.stop(t + dur);
+    return o;
+  }
+  // Tret: nota curta que baixa de to
+  function shot() {
+    var o = tone(700, 0.1, 'square', 0.05);
+    if (o) { o.frequency.setValueAtTime(700, ac.currentTime); o.frequency.exponentialRampToValueAtTime(120, ac.currentTime + 0.1); }
+  }
+  // Explosió: soroll blanc filtrat que s'apaga
+  function boom() {
+    if (!canPlay()) return;
+    var len = Math.floor(ac.sampleRate * 0.5), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    var src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf;
+    f.type = 'lowpass';
+    f.frequency.value = 900;
+    g.gain.value = 0.3;
+    src.connect(f).connect(g).connect(ac.destination);
+    src.start();
+  }
+  function fanfare(notes) {
+    notes.forEach(function (n, i) { tone(n, 0.22, 'triangle', 0.12, i * 0.14); });
+  }
+
+  // Botó de silenci (el clic també serveix per crear l'àudio)
+  function paintMute() {
+    $('mute').innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>' +
+      (muted ? '<path d="M17 9l5 6M22 9l-5 6"/>' : '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>') + '</svg>';
+    $('mute').setAttribute('aria-label', muted ? 'Activa el so' : 'Silencia');
+    $('mute').setAttribute('aria-pressed', String(muted));
+  }
+  $('mute').onclick = function () {
+    muted = !muted;
+    try { localStorage.setItem('tk_muted', muted ? '1' : '0'); } catch (e) {}
+    audio();
+    paintMute();
+  };
+  paintMute();
 
   function byId(id) { return players.find(function (p) { return p.id === id; }); }
   function nameOf(id) { var p = byId(id); return p ? p.name : '?'; }
@@ -146,6 +249,8 @@
     var areaW = innerWidth - SIDE, areaH = innerHeight;
     var sc = Math.max(0.1, Math.min((areaW - pad * 2) / W, (areaH - pad * 2) / H));
     var ox = (areaW - W * sc) / 2, oy = (areaH - H * sc) / 2;
+    // Sacsejada subtil durant els primers 200 ms d'un esclat
+    if (booms.some(function (e) { return now - e.at < 200; })) { ox += Math.random() * 6 - 3; oy += Math.random() * 6 - 3; }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = TK_COLORS.bg;
@@ -180,13 +285,20 @@
     cur.b.forEach(function (b, i) {
       TKDraw.drawBullet(ctx, ob[i][0] + (b[0] - ob[i][0]) * k, ob[i][1] + (b[1] - ob[i][1]) * k);
     });
+    drawBooms(now);
   }
 
   // Rètol central: compte enrere local (3 s) o resultat de la ronda
   function updateBanner(now) {
     var text = '';
-    if (cur && cur.s === 'countdown') text = String(Math.max(1, 3 - Math.floor((now - countdownAt) / 1000)));
-    else if (roundMsg && now < roundMsg.until) text = roundMsg.text;
+    if (cur && cur.s === 'countdown') {
+      var n = Math.max(1, 3 - Math.floor((now - countdownAt) / 1000));
+      text = String(n);
+      if (n !== lastBeep) { lastBeep = n; tone(440, 0.12, 'square', 0.1); }
+    } else {
+      lastBeep = 0;
+      if (roundMsg && now < roundMsg.until) text = roundMsg.text;
+    }
     if ($('banner').textContent !== text) $('banner').textContent = text;
   }
 
@@ -211,7 +323,7 @@
     function round() {
       clearInterval(timer);
       fire('map', TKDraw.DEMO_MAP);
-      var t0 = performance.now(), winner, ended = false;
+      var t0 = performance.now(), winner, ended = false, nextHit = 4.5;
       winner = Math.random() < 0.2 ? null : fp[Math.floor(Math.random() * fp.length)].id;
       timer = setInterval(function () {
         var t = (performance.now() - t0) / 1000;
@@ -231,6 +343,11 @@
           return [Math.round(tri(tp * 260 + j * 300, 50, 910)), Math.round(tri(tp * 180 + j * 170, 50, 510))];
         }) : [];
         fire('state', { t: Math.round(t * 1000), p: p, b: b, s: s });
+        // Hit fals cada ~1,5 s per veure els esclats (by null = desconnectat)
+        if (s === 'playing' && t > nextHit) {
+          nextHit = t + 1.5;
+          fire('event', { type: 'hit', victim: fp[Math.floor(Math.random() * fp.length)].id, by: Math.random() < 0.3 ? null : 'p1' });
+        }
         if (s === 'round_end' && !ended) {
           ended = true;
           fire('event', { type: 'hit', victim: fp[0].id, by: fp[1].id });

@@ -301,6 +301,16 @@ function unitTests() {
     assert.strictEqual(room.state, 'game_over');
   }]);
 
+  unit.push(['amb <2 connectats la sala torna a lobby i ho avisa amb state s:"lobby"', async () => {
+    const room = unitRoom(2);
+    room.players[1].connected = false;
+    log.length = 0;
+    game.playerLeft(fakeIo, room, room.players[1]);
+    run(room, 3.1); // round_end -> ronda nova sense prou jugadors
+    assert.strictEqual(room.state, 'lobby');
+    assert.ok(log.some(([ev, d]) => ev === 'state' && d.s === 'lobby'), 'falta state amb s:"lobby"');
+  }]);
+
   unit.push(['desconnexió en plena ronda mata el tanc', async () => {
     const room = unitRoom(3);
     game.playerLeft(fakeIo, room, room.players[2]);

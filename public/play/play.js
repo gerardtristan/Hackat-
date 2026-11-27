@@ -1,4 +1,4 @@
-// Tankada · comandament mòbil (onada 1: entrada i espera · onada 2: joystick, FOC i estat)
+// Tankada · comandament mòbil (onada 1: entrada i espera · onada 2: joystick i FOC · onada 3: periscopi i vibració)
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var socket = io();
@@ -141,6 +141,7 @@
     var list = $('players');
     list.textContent = '';
     players.forEach(function (p) {
+      roster[p.id] = p;
       if (p.id === me.id) $('myScore').textContent = $('hudScore').textContent = p.score;
       var li = document.createElement('li'), dot = document.createElement('i');
       dot.style.background = p.color;
@@ -152,8 +153,13 @@
     $('nPlayers').textContent = players.length;
   });
 
-  // Text del periscopi segons l'estat (el periscopi de veritat és de l'onada 3)
-  var scopeMsg = $('scopeMsg'), lastS = null, cdStart = 0;
+  // ---- Periscopi (onada 3) ----
+  var scopeMsg = $('scopeMsg'), scope = $('scope'), sctx = scope.getContext('2d');
+  var map = null, roster = {}; // id -> {name, color, score}
+  var prev = null, cur = null, curAt = 0, gap = 33; // dos últims state per interpolar
+  var lastS = null, cdStart = 0, banner = '';
+  var VIEW = 240; // radi del periscopi en px del món (~6 rajoles)
+
   socket.on('state', function (d) {
     if (!me.joined || !d) return;
     // Fora del lobby, vista de joc (també qui espera la propera ronda)
@@ -161,22 +167,103 @@
     if ($(view).hidden) show(view);
     if (d.s === 'countdown' && lastS !== 'countdown') cdStart = Date.now();
     lastS = d.s;
-    if (!playing) return;
-    var row = (d.p || []).filter(function (r) { return r[0] === me.id; })[0];
-    var msg = '', num = false;
-    if (!row) msg = 'Espera la propera ronda';
-    else if (d.s === 'countdown') { msg = String(Math.max(1, 3 - Math.floor((Date.now() - cdStart) / 1000))); num = true; }
-    else if (Number(row[4]) !== 1) msg = 'Eliminat'; // alive pot ser 1/0 o true/false
-    if (scopeMsg.textContent !== msg) scopeMsg.textContent = msg;
-    scopeMsg.classList.toggle('num', num);
-    // TODO onada 3: guardar d.p / d.b i dibuixar el periscopi
+    var now = Date.now();
+    if (cur) gap = Math.min(200, Math.max(10, now - curAt));
+    prev = cur; cur = d; curAt = now;
   });
 
-  socket.on('map', function (m) {
-    // TODO onada 2: guardar el mapa per al periscopi (TKDraw.drawMap)
-  });
+  socket.on('map', function (m) { if (m && m.walls) map = m; });
+
+  function nameOf(id) { return (roster[id] && roster[id].name) || 'Algú'; }
+  function vibrate(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} }
 
   socket.on('event', function (ev) {
-    // TODO onada 2: vibració en morir / en fer un impacte, rètols de ronda
+    if (!ev || !me.joined) return;
+    if (ev.type === 'hit') {
+      if (ev.victim === me.id) vibrate([200, 100, 200]);
+      else if (ev.by != null && ev.by === me.id) vibrate(40); // by null = desconnexió
+    } else if (ev.type === 'round_end') {
+      banner = ev.winner == null ? 'Empat' : ev.winner === me.id ? 'Guanyes la ronda!' : nameOf(ev.winner) + ' guanya';
+    } else if (ev.type === 'game_over') {
+      banner = ev.winner === me.id ? 'Has guanyat!' : nameOf(ev.winner) + ' guanya la partida';
+    }
   });
+
+  function rowOf(st, id) {
+    var p = (st && st.p) || [];
+    for (var i = 0; i < p.length; i++) if (p[i][0] === id) return p[i];
+    return null;
+  }
+  function lerp(a, b, k) { return a + (b - a) * k; }
+  function lerpAngle(a, b, k) { return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k; }
+
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!playing || !cur) return;
+    var row = rowOf(cur, me.id), alive = row && Number(row[4]) === 1; // alive pot ser 1/0 o true/false
+
+    // Text segons l'estat
+    var msg = '', num = false;
+    if (cur.s === 'round_end' || cur.s === 'game_over') msg = banner;
+    else if (!row) msg = 'Espera la propera ronda';
+    else if (cur.s === 'countdown') { msg = String(Math.max(1, 3 - Math.floor((Date.now() - cdStart) / 1000))); num = true; }
+    else if (!alive) msg = 'Eliminat';
+    if (scopeMsg.textContent !== msg) scopeMsg.textContent = msg;
+    scopeMsg.classList.toggle('num', num);
+    scope.classList.toggle('dead', !!row && !alive);
+
+    // Mida real del canvas amb devicePixelRatio
+    var dpr = window.devicePixelRatio || 1, W = Math.round(scope.clientWidth * dpr);
+    if (!W) return;
+    if (scope.width !== W) scope.width = scope.height = W;
+    var R = W / 2, k = Math.min(1, (Date.now() - curAt) / gap);
+    var ctx = sctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = TK_COLORS.bg;
+    ctx.fillRect(0, 0, W, W);
+
+    // Càmera: el meu tanc (interpolat); si no en tinc, el centre del mapa sense girar
+    var cx, cy, ca;
+    var old = rowOf(prev, me.id);
+    if (row) {
+      cx = old ? lerp(old[1], row[1], k) : row[1];
+      cy = old ? lerp(old[2], row[2], k) : row[2];
+      ca = old ? lerpAngle(old[3], row[3], k) : row[3];
+    } else if (map) { cx = map.w * map.tile / 2; cy = map.h * map.tile / 2; ca = -Math.PI / 2; }
+    else return;
+
+    ctx.save();
+    ctx.beginPath(); ctx.arc(R, R, R, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(R, R);
+    ctx.scale(R / VIEW, R / VIEW);
+    ctx.rotate(-ca - Math.PI / 2); // el canó apunta sempre amunt
+    ctx.translate(-cx, -cy);
+    if (map) TKDraw.drawMap(ctx, map);
+    (cur.p || []).forEach(function (p) {
+      var o = rowOf(prev, p[0]), pl = roster[p[0]];
+      var x = o ? lerp(o[1], p[1], k) : p[1], y = o ? lerp(o[2], p[2], k) : p[2], a = o ? lerpAngle(o[3], p[3], k) : p[3];
+      TKDraw.drawTank(ctx, x, y, a, pl ? pl.color : '#cccccc', Number(p[4]) === 1);
+    });
+    // Bales: no tenen id, s'interpolen només si el nombre no ha canviat
+    var pb = prev && prev.b && prev.b.length === (cur.b || []).length ? prev.b : null;
+    (cur.b || []).forEach(function (b, i) {
+      TKDraw.drawBullet(ctx, pb ? lerp(pb[i][0], b[0], k) : b[0], pb ? lerp(pb[i][1], b[1], k) : b[1]);
+    });
+    ctx.restore();
+
+    // Retícula fixa (sense girar): cercles de distància, línia vertical i creu de mira
+    ctx.strokeStyle = 'rgba(255,204,51,0.25)';
+    ctx.lineWidth = Math.max(1, dpr);
+    ctx.beginPath();
+    [80, 160].forEach(function (d) { var r = d * R / VIEW; ctx.moveTo(R + r, R); ctx.arc(R, R, r, 0, Math.PI * 2); });
+    ctx.moveTo(R, R - 24 * R / VIEW); ctx.lineTo(R, 0);
+    ctx.stroke();
+    var my = R - 120 * R / VIEW, s = R * 0.08; // creu a 3 rajoles per davant del canó
+    ctx.strokeStyle = 'rgba(255,204,51,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(R - s, my); ctx.lineTo(R + s, my);
+    ctx.moveTo(R, my - s); ctx.lineTo(R, my + s);
+    ctx.stroke();
+  }
+  requestAnimationFrame(frame);
 })();

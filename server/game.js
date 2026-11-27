@@ -46,9 +46,15 @@ function start(io, room) {
   stop(room);
   room.game = { t: 0, timer: 0, interval: null, tanks: [], bullets: [] };
   if (!newRound(io, room)) return; // newRound emet el map
+  let last = Date.now();
   room.game.interval = setInterval(() => {
-    step(io, room, 1 / 30);
-    if (room.game) emit(io, room, 'state', snapshot(room));
+    // dt real: a Windows setInterval de 33 ms va a ~50 ms i el joc aniria lent (màx. 0,1 s per no travessar parets)
+    const now = Date.now(), dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    try {
+      step(io, room, dt);
+      if (room.game) emit(io, room, 'state', snapshot(room));
+    } catch (e) { console.error(`[${room.code}] error al tick:`, e); } // una excepció aquí tombaria tot el servidor
   }, 1000 / 30);
 }
 
@@ -57,12 +63,18 @@ function stop(room) {
   if (room.game) room.game.interval = null;
 }
 
+// Torna a la sala d'espera: els clients només canvien de vista amb un state en "lobby"
+function toLobby(io, room) {
+  stop(room);
+  room.state = 'lobby';
+  emitLobby(io, room);
+  emit(io, room, 'state', snapshot(room));
+}
+
 function newRound(io, room) {
   const ready = room.players.filter((p) => p.connected);
   if (ready.length < 2) {
-    stop(room);
-    room.state = 'lobby';
-    emitLobby(io, room);
+    toLobby(io, room);
     return false;
   }
   ready.forEach((p) => (p.waiting = false));
@@ -135,17 +147,20 @@ function step(io, room, dt) {
 
     if (fired.has(tank.id) && g.bullets.filter((b) => b.owner === tank.id).length < MAX_BULLETS) {
       const c = Math.cos(tank.angle), s = Math.sin(tank.angle);
-      g.bullets.push({ x: tank.x + c * 20, y: tank.y + s * 20, vx: c * BULLET_SPEED, vy: s * BULLET_SPEED, owner: tank.id, age: 0, bounces: 0 });
+      // Canó enganxat a la paret: la bala naixeria dins la paret, no es dispara
+      if (!pointInWall(tank.x + c * 20, tank.y + s * 20)) g.bullets.push({ x: tank.x + c * 20, y: tank.y + s * 20, vx: c * BULLET_SPEED, vy: s * BULLET_SPEED, owner: tank.id, age: 0, bounces: 0 });
     }
   }
 
   // Bales: moure amb rebot per eixos, i caducar
   for (const b of g.bullets) {
     b.age += dt;
+    let hit = false; // a una cantonada reboten els dos eixos però compta com 1 rebot
     const nx = b.x + b.vx * dt;
-    if (pointInWall(nx, b.y)) { b.vx = -b.vx; b.bounces++; } else b.x = nx;
+    if (pointInWall(nx, b.y)) { b.vx = -b.vx; hit = true; } else b.x = nx;
     const ny = b.y + b.vy * dt;
-    if (pointInWall(b.x, ny)) { b.vy = -b.vy; b.bounces++; } else b.y = ny;
+    if (pointInWall(b.x, ny)) { b.vy = -b.vy; hit = true; } else b.y = ny;
+    if (hit) b.bounces++;
     if (b.bounces > 1 || b.age > BULLET_LIFE) b.dead = true;
   }
 
@@ -185,4 +200,4 @@ function snapshot(room) {
   };
 }
 
-module.exports = { start, stop, playerLeft, step, snapshot };
+module.exports = { start, stop, toLobby, playerLeft, step, snapshot };

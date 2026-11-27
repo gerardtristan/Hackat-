@@ -34,6 +34,7 @@ function emitLobby(io, room) {
 }
 
 function deleteRoom(room) {
+  clearTimeout(room.deleteTimer);
   game?.stop?.(room);
   rooms.delete(room.code);
 }
@@ -56,8 +57,22 @@ function attach(io) {
       const player = room?.players.find((p) => p.socketId === socket.id);
       return player ? { room, player } : null;
     };
+    // Aquest socket deixa de ser jugador: queda desconnectat però conserva color i punts
+    const leavePlayer = () => {
+      const me = myPlayer();
+      if (!me) return;
+      me.player.connected = false;
+      me.player.input = { turn: 0, move: 0, fire: false };
+      if (me.room.state !== 'lobby') game?.playerLeft?.(io, me.room, me.player); // mata el tanc
+      socket.leave(me.room.code);
+      emitLobby(io, me.room);
+    };
 
     socket.on('screen:create', () => {
+      // Segon screen:create del mateix socket: la sala anterior s'esborra (i el seu bucle)
+      const old = myScreenRoom();
+      if (old) { socket.leave(old.code); deleteRoom(old); }
+      leavePlayer();
       const room = { code: newCode(), screenId: socket.id, players: [], state: 'lobby', deleteTimer: null };
       rooms.set(room.code, room);
       socket.data.code = room.code;
@@ -67,13 +82,16 @@ function attach(io) {
     });
 
     socket.on('player:join', (data) => {
+      if (myScreenRoom()) return; // la pantalla no pot ser jugador
       const d = obj(data);
       const room = rooms.get(str(d.code).toUpperCase());
       if (!room) return socket.emit('join:error', { reason: 'no_room' });
 
       const name = str(d.name).slice(0, 12) || `Jugador ${room.players.length + 1}`;
       const same = room.players.find((p) => p.name.toLowerCase() === name.toLowerCase());
-      if (same?.connected && same.socketId !== socket.id) return socket.emit('join:error', { reason: 'name_taken' });
+      // Si el socket antic ja no hi és (reconnexió ràpida abans de detectar-ne la caiguda), es tracta com a reconnexió
+      const oldAlive = io.sockets.sockets.get(same?.socketId)?.connected;
+      if (same?.connected && same.socketId !== socket.id && oldAlive) return socket.emit('join:error', { reason: 'name_taken' });
 
       let player = same;
       if (!player) {
@@ -82,10 +100,13 @@ function attach(io) {
         player = { id: `p${n + 1}`, name, color: COLORS[n], score: 0, input: { turn: 0, move: 0, fire: false } };
         room.players.push(player);
       }
+      // Si aquest socket ja era un altre jugador (o d'una altra sala), aquell queda desconnectat
+      if (myPlayer()?.player !== player) leavePlayer();
       // Jugador nou o reconnexió: conserva id, color i punts
       player.socketId = socket.id;
       player.connected = true;
-      player.waiting = room.state !== 'lobby';
+      // Espera la propera ronda si no té el tanc viu (una reconnexió ràpida el pot tenir encara viu)
+      player.waiting = room.state !== 'lobby' && !room.game?.tanks.some((t) => t.id === player.id && t.alive);
       player.input = { turn: 0, move: 0, fire: false };
 
       socket.data.code = room.code;
@@ -111,11 +132,9 @@ function attach(io) {
     socket.on('game:restart', () => {
       const room = myScreenRoom();
       if (!room) return;
-      game?.stop?.(room);
       room.players.forEach((p) => (p.score = 0));
-      room.state = 'lobby';
       emitLobby(io, room);
-      if (room.players.filter((p) => p.connected).length >= 2) startGame(io, room);
+      startGame(io, room); // amb menys de 2 connectats, newRound torna la sala a "lobby" (game.toLobby)
     });
 
     socket.on('disconnect', () => {
@@ -126,12 +145,7 @@ function attach(io) {
         }
       }
       // Mòbil: queda desconnectat però no s'esborra (conserva color i punts)
-      const me = myPlayer();
-      if (!me) return;
-      me.player.connected = false;
-      me.player.input = { turn: 0, move: 0, fire: false };
-      if (me.room.state !== 'lobby') game?.playerLeft?.(io, me.room, me.player); // onada 2: mata el tanc
-      emitLobby(io, me.room);
+      leavePlayer();
     });
   });
 }

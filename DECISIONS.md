@@ -10,7 +10,7 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Pantalla que es reconnecta:** crea una sala nova (els mòbils han de tornar a entrar amb el codi nou). És el més simple.
 - **Tràiler:** `<video preload="none">` perquè no demani trailer.mp4 fins que algú premi play (encara no hi ha vídeo).
 - **favicon.ico:** el servidor respon 204 per evitar un 404 a la consola.
-- **Reconnexió ràpida:** si un mòbil torna a entrar abans que el servidor detecti la desconnexió (~20 s), rep name_taken. Es revisa a l'onada 3 (robustesa).
+- **Reconnexió ràpida:** si un mòbil torna a entrar abans que el servidor detecti la desconnexió (~15 s amb pingInterval 10 s + pingTimeout 5 s), rep name_taken; el mòbil ho reintenta sol.
 - **game.js amb temps simulat:** totes les fases (countdown, round_end) van per `step(io, room, dt)` sense setTimeout, perquè tests/sim.js pugui provar rondes i game_over sense esperar.
 - **hit amb by:null:** quan un jugador es desconnecta en plena ronda el seu tanc mor i s'envia `{type:"hit", victim, by:null}`. Els clients ho han d'acceptar.
 - **Qui espera la propera ronda** veu la vista de joc amb el missatge "Espera la propera ronda" (no la pantalla d'espera).
@@ -18,3 +18,5 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Web pública de la companya:** substitueix la nostra (index.html, landing.css, landing.js a public/). Només hem canviat: pòster a /assets/poster.png, preload="none" al vídeo i l'enllaç de GitHub del peu. S'ha esborrat public/assets/landing.js (ja no el feia servir ningú). L'agent web a partir d'ara només la manté, no la redissenya.
 - **Captures a la web:** a la seva web les `<img>` de screen.png i phone.png estan comentades amb un "Captura aviat"; no les descomentem (és el seu disseny) fins que hi hagi captures reals.
 - **Codis amb I/O al formulari de la web:** no es filtra; /play ja respon "Aquesta sala no existeix".
+- **Tick amb dt real:** a Windows el setInterval de 33 ms anava a ~54 ms; el bucle fa servir el temps real transcorregut (màxim 0,1 s) perquè el joc i el compte enrere tinguin la durada correcta.
+- **Pas a lobby:** un sol lloc (`toLobby` a game.js) atura el bucle i emet `lobby` i `state` amb s:"lobby", perquè pantalla i mòbils tornin a la sala d'espera.

@@ -58,9 +58,12 @@
     #hudName { color: var(--me); }
     #hudScore { color: var(--me); font: 400 20px "Russo One", sans-serif; }
     #scopeWrap { position: relative; height: min(90dvh, 48vw); aspect-ratio: 1; border-radius: 50%;
-      border: 4px solid var(--line); overflow: hidden; display: grid; place-items: center; }
+      border: 10px solid #0b0c0f; box-shadow: 0 0 0 3px var(--line), inset 0 0 24px rgba(0,0,0,.8); /* vora de visor */
+      overflow: hidden; display: grid; place-items: center; }
     #scope { position: absolute; inset: 0; width: 100%; height: 100%; }
-    #scopeMsg { position: relative; padding: 0 12%; text-align: center; font: 400 clamp(20px, 7dvh, 40px) "Russo One", sans-serif; color: var(--text); }
+    #scope.dead { filter: grayscale(1) brightness(.6); }
+    #scopeMsg { position: relative; padding: 0 12%; text-align: center; font: 400 clamp(20px, 7dvh, 40px) "Russo One", sans-serif; color: var(--text);
+      text-shadow: 0 2px 6px #000; pointer-events: none; }
     #scopeMsg.num { font-size: clamp(60px, 30dvh, 140px); color: var(--accent); }
     #joy { justify-self: center; position: relative; width: min(150px, 40dvh); aspect-ratio: 1; border-radius: 50%;
       border: 3px solid var(--line); background: #1d2026; }
@@ -107,7 +110,7 @@
     <ul id="players"></ul>
   </section>
 
-  <!-- 3. Joc: joystick, periscopi (onada 3) i FOC -->
+  <!-- 3. Joc: joystick, periscopi i FOC -->
   <section id="game" hidden>
     <div id="hud"><span id="hudName" class="big"></span><span><b id="hudScore">0</b> punts</span></div>
     <div id="joy"><div id="knob"></div></div>

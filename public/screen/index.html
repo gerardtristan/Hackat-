@@ -12,7 +12,10 @@
     html, body { margin: 0; height: 100%; background: #14161a; color: #e9e6dc; font-family: 'Inter', sans-serif; }
     h1, h2, .code, button { font-family: 'Russo One', sans-serif; }
     .hidden { display: none !important; }
-    #status { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #2a2d33; padding: 8px 16px; border-radius: 6px; font-size: 18px; }
+    #mute { position: fixed; right: 12px; bottom: 12px; z-index: 10; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+      background: #2a2d33; color: #e9e6dc; border: 0; border-radius: 6px; cursor: pointer; opacity: .8; }
+    #mute:hover, #mute:focus-visible { opacity: 1; }
+    #status { z-index: 10; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #2a2d33; padding: 8px 16px; border-radius: 6px; font-size: 18px; }
 
     /* Sala d'espera */
     #lobby { min-height: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 48px; align-items: center; }
@@ -56,7 +59,8 @@
   </style>
 </head>
 <body>
-  <div id="status">Despertant el servidor...</div>
+  <div id="status" class="hidden">Despertant el servidor...</div>
+  <button id="mute" type="button"></button>
 
   <section id="lobby">
     <div>
