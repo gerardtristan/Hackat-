@@ -88,6 +88,8 @@ function newRound(io, room) {
 }
 
 function playerLeft(io, room, player) {
+  // A round_end i game_over no: un esclat sobre el rètol final quedaria malament
+  if (room.state !== 'countdown' && room.state !== 'playing') return;
   const tank = room.game?.tanks.find((t) => t.id === player.id);
   if (!tank?.alive) return;
   tank.alive = false;

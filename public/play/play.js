@@ -112,12 +112,14 @@
     try { localStorage.setItem('tk_name', me.name); } catch (e2) {}
     errEl.textContent = '';
     btn.disabled = true;
+    retryUntil = 0; clearTimeout(retryTimer); // entrada manual: name_taken es mostra de seguida
     goFull(); // gest de l'usuari: aprofitem per demanar pantalla completa
     join();
   });
 
   socket.on('join:ok', function (d) {
     me.id = d.id; me.color = d.color; me.joined = true;
+    retryUntil = 0;
     sent = { turn: 0, move: 0, fire: false }; update(); // el servidor posa l'input a zero en entrar: reenvia el que tinc
     btn.disabled = false;
     document.documentElement.style.setProperty('--me', d.color);
@@ -127,6 +129,15 @@
   });
 
   socket.on('join:error', function (d) {
+    // Reconnexió: el servidor encara veu el socket antic (~15 s); reintentem cada 3 s fins a 20 s
+    if (d && d.reason === 'name_taken' && Date.now() < retryUntil) {
+      $('waitMsg').textContent = 'Reconnectant...';
+      show('wait');
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(join, 3000);
+      return;
+    }
+    retryUntil = 0;
     me.joined = false;
     btn.disabled = false;
     errEl.textContent = ERRORS[d && d.reason] || 'No has pogut entrar. Torna-ho a provar';
@@ -134,7 +145,13 @@
   });
 
   // Reconnexió: torna a entrar amb el mateix codi i nom
-  socket.on('connect', function () { if (me.joined) join(); });
+  var retryUntil = 0, retryTimer = null;
+  socket.on('connect', function () {
+    if (!me.joined) return;
+    retryUntil = Date.now() + 20000;
+    clearTimeout(retryTimer);
+    join();
+  });
 
   socket.on('lobby', function (d) {
     var players = (d && d.players) || [];
@@ -165,6 +182,7 @@
     // Fora del lobby, vista de joc (també qui espera la propera ronda)
     var view = d.s !== 'lobby' ? 'game' : 'wait';
     if ($(view).hidden) show(view);
+    if (d.s === 'lobby') $('waitMsg').textContent = 'Espera que comenci la partida';
     if (d.s === 'countdown' && lastS !== 'countdown') cdStart = Date.now();
     lastS = d.s;
     var now = Date.now();
@@ -172,7 +190,11 @@
     prev = cur; cur = d; curAt = now;
   });
 
-  socket.on('map', function (m) { if (m && m.walls) map = m; });
+  socket.on('map', function (m) {
+    if (!m || !m.walls) return;
+    map = m;
+    prev = cur = null; // ronda nova: no interpolem des de les posicions velles
+  });
 
   function nameOf(id) { return (roster[id] && roster[id].name) || 'Algú'; }
   function vibrate(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} }
