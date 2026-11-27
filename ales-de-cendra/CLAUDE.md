@@ -58,7 +58,7 @@ servidor->sala      round:end {winner, scores}    game:end {winner, scores}
 ```
 - Números del state amb 1 decimal; angles (yaw, pitch, roll) amb 2. s = "lobby"|"countdown"|"playing"|"round_end"|"game_over". alive: 1/0 (els clients accepten també true/false).
 - flags (bits): 1 crema, 2 escut, 4 turbo, 8 tret triple, 16 apagant, 32 invulnerable. ext = càrregues d'extintor.
-- r: anells vius; type = "escut"|"turbo"|"triple"|"extintor". z: tempesta (null si encara no s'ha activat).
+- r: anells vius (id numèric); type = "escut"|"turbo"|"triple"|"extintor". z: tempesta (null si encara no s'ha activat).
 - k: baixes d'aquest tick (killer = id o null). sc: només quan canvien els punts. scores = {id: punts}. winner = id o null.
 - Events:
   - {t:"hit", victim, by, shield:bool}: una bala toca un avió (shield:true si l'escut l'ha absorbit).

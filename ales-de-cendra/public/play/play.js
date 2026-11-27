@@ -1,4 +1,4 @@
-// Ales de Cendra · cabina del mòbil (onada 1): entrada, espera, vista 3D en 1a persona, rètols i ?fake=1
+// Ales de Cendra · cabina del mòbil: entrada, espera, vista 3D en 1a persona, HUD, càmera de l'assassí i ?fake=1
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var QS = new URLSearchParams(location.search);
@@ -11,8 +11,25 @@
 
   var me = { id: null, color: null, code: '', name: '', joined: false };
   var ERRORS = { no_room: 'Aquesta sala no existeix', full: 'Sala plena', name_taken: 'Aquest nom ja juga' };
+  var PU = { escut: 'Escut!', turbo: 'Turbo!', triple: 'Tret triple!', extintor: '+1 extintor' };
   var roster = {}, scores = {}; // id -> {name, color}, id -> punts
   var playing = false;
+
+  // Elements del HUD en memòria i escriptures només quan el valor canvia (sense reflow cada frame)
+  var E = {}, last = {};
+  ['msg', 'warn', 'extN', 'ext', 'game', 'gl', 'terra', 'burn', 'altY', 'altG', 'strip', 'board', 'toast', 'pu2', 'pu4', 'pu8', 'arrows']
+    .forEach(function (id) { E[id] = $(id); });
+  function text(id, v) { v = String(v); if (last[id] !== v) { last[id] = v; E[id].textContent = v; } }
+  function cls(id, c, on) { var k = id + '.' + c; if (last[k] !== on) { last[k] = on; E[id].classList.toggle(c, on); } }
+  function hide(id, h) { var k = id + '.h'; if (last[k] !== h) { last[k] = h; E[id].hidden = h; } }
+
+  var toastTimer = null;
+  function toast(msg) {
+    E.toast.textContent = msg; E.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { E.toast.hidden = true; }, 2000);
+  }
+  C.notice = toast;
 
   // Mostra només una secció; fora del formulari, gestos bloquejats
   function show(id) {
@@ -39,7 +56,7 @@
     me.name = nameIn.value.trim().slice(0, 12);
     if (me.code.length !== 4) { errEl.textContent = 'Escriu el codi de 4 lletres'; return; }
     if (!me.name) { errEl.textContent = 'Escriu el teu nom'; return; }
-    C.onPlayClick(); // mateix clic: pantalla completa i permís del giroscopi (iOS)
+    C.onPlayClick(); // mateix clic: pantalla completa, permís del giroscopi (iOS) i calibratge
     try { localStorage.setItem('ales:nom', me.name); } catch (e2) {}
     errEl.textContent = '';
     btn.disabled = true;
@@ -86,21 +103,37 @@
     join();
   });
 
+  // Marcador petit (només es refà quan canvien punts o jugadors)
+  function renderBoard() {
+    var ids = Object.keys(roster).sort(function (a, b) { return (scores[b] || 0) - (scores[a] || 0); });
+    E.board.textContent = '';
+    ids.forEach(function (id) {
+      var li = document.createElement('li'), dot = document.createElement('i'), b = document.createElement('b');
+      dot.style.background = roster[id].color;
+      b.textContent = scores[id] || 0;
+      li.appendChild(dot);
+      li.appendChild(document.createTextNode(roster[id].name)); // textNode: el nom no s'interpreta com a HTML
+      li.appendChild(b);
+      E.board.appendChild(li);
+    });
+  }
   function setScores(sc) {
     if (!sc) return;
     for (var id in sc) scores[id] = sc[id];
     $('waitScore').textContent = $('hudScore').textContent = scores[me.id] || 0;
+    renderBoard();
   }
 
   socket.on('lobby', function (d) {
     var players = (d && d.players) || [], list = $('players'), sc = {};
     list.textContent = '';
+    roster = {};
     players.forEach(function (p) {
       roster[p.id] = p; sc[p.id] = p.score;
       var li = document.createElement('li'), dot = document.createElement('i');
       dot.style.background = p.color;
       li.appendChild(dot);
-      li.appendChild(document.createTextNode(p.name)); // textNode: el nom no s'interpreta com a HTML
+      li.appendChild(document.createTextNode(p.name));
       if (!p.connected) li.className = 'off';
       list.appendChild(li);
     });
@@ -109,7 +142,7 @@
 
   // ---- Estat del joc ----
   var prev = null, cur = null, curAt = 0, gap = 33; // dos últims state per interpolar
-  var lastS = null, cdStart = 0, banner = '', map = null;
+  var lastS = null, cdStart = 0, banner = '', terr = null, killer = null, deadAt = null, chasing = false;
 
   socket.on('state', onState);
   function onState(d) {
@@ -128,21 +161,27 @@
   socket.on('map', onMap);
   function onMap(m) {
     if (!m) return;
-    map = m;
     prev = cur = null; // ronda nova: no interpolem des de les posicions velles
-    deadAt = null;
+    deadAt = null; killer = null; chasing = false;
     if (world) world.setMap(m);
+    terr = window.TERRAIN ? (world && world.terrain) || TERRAIN.generate(m.seed) : null;
   }
 
   function nameOf(id) { return (roster[id] && roster[id].name) || 'Algú'; }
   function vibrate(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} }
 
-  socket.on('event', function (ev) {
+  socket.on('event', onEvent);
+  function onEvent(ev) {
     if (!ev || !me.joined) return;
-    if ((ev.t === 'kill' || ev.t === 'crash') && ev.victim === me.id) vibrate([200, 100, 200]);
-    else if (ev.t === 'hit' && ev.victim === me.id) vibrate(120);
-    else if (ev.t === 'hit' && ev.by === me.id) vibrate(40);
-  });
+    var mine = ev.victim === me.id;
+    if (ev.t === 'kill' && mine) { killer = ev.by == null ? null : ev.by; vibrate([200, 100, 200]); }
+    else if (ev.t === 'crash' && mine) vibrate([200, 100, 200]);
+    else if (ev.t === 'hit' && ev.by === me.id && !mine) vibrate(40); // he encertat
+    else if (ev.t === 'burn' && mine) { vibrate(150); toast('Crema! Prem EXTINTOR'); }
+    else if (ev.t === 'kill' && ev.by === me.id) toast('Has tombat ' + nameOf(ev.victim));
+    else if ((ev.t === 'pickup' || ev.t === 'bridge') && ev.id === me.id) toast(PU[ev.type] || 'Millora!');
+    else if (ev.t === 'extinguished' && ev.id === me.id) toast('Foc apagat');
+  }
   socket.on('round:end', function (d) {
     d = d || {};
     setScores(d.scores);
@@ -160,8 +199,25 @@
   var rig = world && new THREE.Object3D(); // pose del meu avió (sense malla)
   var EYE = world && new THREE.Vector3(1.5, 0.9, 0); // ull: una mica davant i per sobre del centre
   var Q_CAM = world && new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // -z de la càmera -> +x de l'avió
-  var deadAt = null;
+  var V = world && new THREE.Vector3();
   window.addEventListener('resize', function () { if (world) world.resize(); });
+
+  // Brúixola: N = -z del món (amunt a la vista zenital de la pantalla), E = +x (yaw 0). Rumb = yaw + 90°
+  var PX = 2; // píxels per grau
+  (function () {
+    var D = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    for (var d = -180; d <= 540; d += 45) {
+      var s = document.createElement('span');
+      s.textContent = D[((d / 45) % 8 + 8) % 8];
+      if (d % 90 === 0) s.className = 'c';
+      s.style.left = d * PX + 'px';
+      E.strip.appendChild(s);
+    }
+    var RC = (window.AC_COLORS && AC_COLORS.rings) || {};
+    E.pu2.style.background = RC.escut || '#66e0ff';
+    E.pu4.style.background = RC.turbo || '#ff9a2a';
+    E.pu8.style.background = RC.triple || '#ff3b3b';
+  })();
 
   function rowOf(st, id) {
     var p = (st && st.p) || [];
@@ -190,39 +246,53 @@
   function frame() {
     requestAnimationFrame(frame);
     if (!playing || !cur) return;
-    var k = Math.min(1, (Date.now() - curAt) / gap), planes = planesAt(k), mine = null;
-    for (var i = 0; i < planes.length; i++) if (planes[i].id === me.id) mine = planes[i];
+    var k = Math.min(1, (Date.now() - curAt) / gap), planes = planesAt(k), byId = {};
+    planes.forEach(function (p) { byId[p.id] = p; });
+    var mine = byId[me.id] || null, flying = !!(mine && mine.alive), f = flying ? mine.flags : 0;
 
-    // Rètols i HUD
-    var msg = '', num = false, warn = '';
+    // Rètols
+    var msg = '', warn = '';
     if (cur.s === 'round_end' || cur.s === 'game_over') msg = banner;
     else if (!mine) msg = 'Espera la propera ronda';
-    else if (cur.s === 'countdown') { msg = String(Math.max(1, 3 - Math.floor((Date.now() - cdStart) / 1000))); num = true; }
-    else if (!mine.alive) msg = 'Abatut';
-    if (mine && mine.alive) warn = mine.flags & 16 ? 'Apagant el foc...' : mine.flags & 1 ? 'Cremes! Prem EXTINTOR' : '';
-    if ($('msg').textContent !== msg) $('msg').textContent = msg;
-    $('msg').classList.toggle('num', num);
-    if ($('warn').textContent !== warn) $('warn').textContent = warn;
+    else if (cur.s === 'countdown') msg = String(Math.max(1, 3 - Math.floor((Date.now() - cdStart) / 1000)));
+    else if (!mine.alive) msg = killer != null ? 'Abatut per ' + nameOf(killer) : 'Abatut';
+    if (f & 16) warn = 'Apagant...'; else if (f & 1) warn = mine.ext ? 'Prem EXTINTOR' : 'Sense extintor!';
+    text('msg', msg);
+    cls('msg', 'num', !!mine && cur.s === 'countdown');
+    text('warn', warn);
+    cls('burn', 'on', !!(f & 1));
+    hide('pu2', !(f & 2)); hide('pu4', !(f & 4)); hide('pu8', !(f & 8));
     var ext = mine ? mine.ext : 0;
-    if ($('extN').textContent !== String(ext)) $('extN').textContent = ext;
-    $('ext').classList.toggle('empty', !ext);
-    var flying = !!(mine && mine.alive);
-    $('game').classList.toggle('out', !flying);
-    $('gl').classList.toggle('dead', !!mine && !mine.alive);
+    text('extN', ext);
+    cls('ext', 'empty', !ext);
+    cls('game', 'out', !flying);
+    cls('gl', 'dead', !!mine && !mine.alive);
 
-    if (!world) { if (!msg) $('msg').textContent = 'Aquest mòbil no pot mostrar 3D'; return; }
+    // Brúixola i altímetre
+    if (flying) {
+      var head = ((mine.yaw * 180 / Math.PI + 90) % 360 + 360) % 360;
+      var tx = Math.round(-head * PX);
+      if (last.strip !== tx) { last.strip = tx; E.strip.style.transform = 'translateX(' + tx + 'px)'; }
+      var agl = terr ? mine.y - TERRAIN.heightAt(terr, mine.x, mine.z) : mine.y;
+      text('altY', Math.round(mine.y));
+      text('altG', Math.round(agl));
+      hide('terra', !(agl < 10 && cur.s === 'playing'));
+    } else hide('terra', true);
+
+    if (!world) { if (!msg) text('msg', 'Aquest mòbil no pot mostrar 3D'); return; }
     world.updatePlanes(planes);
     world.updateBullets(bulletsAt(k));
     world.updateRings(cur.r || []);
-    placeCamera(mine);
+    placeCamera(mine, byId);
+    drawArrows(flying ? planes : []);
     world.render();
   }
 
-  function placeCamera(mine) {
+  function placeCamera(mine, byId) {
     var cam = world.camera;
     if (mine && mine.alive) {
       // Cabina: pose del meu avió (amb roll, l'horitzó s'inclina) i la meva malla amagada
-      deadAt = null;
+      deadAt = null; killer = null; chasing = false;
       ACPlane.setPose(rig, mine.x, mine.y, mine.z, mine.yaw, mine.pitch, mine.roll);
       rig.updateMatrixWorld();
       cam.position.copy(rig.localToWorld(EYE.clone()));
@@ -230,19 +300,52 @@
       var obj = world.planeObject(me.id);
       if (obj) obj.visible = false;
     } else if (mine) {
-      // Abatut: mira des de dalt el lloc on ha caigut (onada 2: seguir l'assassí)
       if (!deadAt) deadAt = { x: mine.x, y: mine.y, z: mine.z };
-      cam.position.set(deadAt.x - 25, deadAt.y + 45, deadAt.z);
-      cam.lookAt(deadAt.x, deadAt.y, deadAt.z);
+      var kp = killer != null ? byId[killer] : null;
+      if (kp && kp.alive) {
+        // Abatut per algú: el seguim des de darrere (18 u enrere, 6 u amunt) fins a la ronda següent
+        V.set(kp.x - Math.cos(kp.yaw) * 18, kp.y + 6, kp.z - Math.sin(kp.yaw) * 18);
+        if (chasing) cam.position.lerp(V, 0.12); else cam.position.copy(V);
+        chasing = true;
+        cam.lookAt(kp.x, kp.y, kp.z);
+      } else {
+        // Sense assassí (o ja ha caigut): des de dalt del lloc on he caigut
+        chasing = false;
+        cam.position.set(deadAt.x - 25, deadAt.y + 45, deadAt.z);
+        cam.lookAt(deadAt.x, deadAt.y, deadAt.z);
+      }
     } else {
       // Sense avió (espera): vista general del món
       cam.position.set(200, 170, 470);
       cam.lookAt(200, 0, 200);
     }
+    cam.updateMatrixWorld(); // per projectar les fletxes amb la càmera d'aquest frame
+  }
+
+  // Fletxes a la vora cap als enemics fora de pantalla (només transform i visibility)
+  var pool = [];
+  function drawArrows(planes) {
+    var W = innerWidth, H = innerHeight, n = 0, M = 34;
+    planes.forEach(function (p) {
+      if (p.id === me.id || !p.alive) return;
+      V.set(p.x, p.y, p.z).project(world.camera);
+      var x = V.x, y = V.y, behind = V.z > 1;
+      if (!behind && Math.abs(x) <= 1 && Math.abs(y) <= 1) return; // es veu: sense fletxa
+      if (behind) { x = -x; y = -y; }
+      var a = Math.atan2(-y, x); // angle a la pantalla (y avall)
+      var r = Math.min((W / 2 - M) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - M) / Math.abs(Math.sin(a) || 1e-6));
+      var el = pool[n] || (pool[n] = E.arrows.appendChild(document.createElement('i')));
+      n++;
+      el.style.transform = 'translate(' + (W / 2 + Math.cos(a) * r).toFixed(1) + 'px,' + (H / 2 + Math.sin(a) * r).toFixed(1) + 'px) rotate(' + a.toFixed(2) + 'rad)';
+      if (el._c !== p.color) { el._c = p.color; el.style.color = p.color; }
+      if (!el._on) { el._on = true; el.style.visibility = 'visible'; }
+    });
+    for (var i = n; i < pool.length; i++) if (pool[i]._on) { pool[i]._on = false; pool[i].style.visibility = 'hidden'; }
   }
   requestAnimationFrame(frame);
 
-  // ---- ?fake=1[&seed=N]: terreny local, el meu avió amb els controls i 2 enemics en cercles ----
+  // ---- ?fake=1[&seed=N][&mort=1]: terreny local, el meu avió amb els controls i 2 enemics en cercles ----
+  // Als 6 s m'encenc (prova del HUD) i amb &mort=1 als 9 s em tomba Ona (prova de la càmera de l'assassí)
   if (FAKE) startFake();
   function startFake() {
     var T = window.TERRAIN, cols = window.AC_COLORS.planes;
@@ -251,17 +354,19 @@
     me.name = 'Tu';
     setMe('me', cols[0]);
     [['me', 'Tu'], ['e1', 'Ona'], ['e2', 'Pau']].forEach(function (a, i) { roster[a[0]] = { id: a[0], name: a[1], color: cols[i] }; });
+    setScores({ me: 1, e1: 2, e2: 0 });
+    show('game');
     onMap({ seed: seed, biome: t.biome, size: 400, res: 64, bridges: t.bridges, rings: [] });
 
     var D = Math.PI / 180, dt = 1 / 30, start = Date.now();
-    var p = { x: 320, y: 60, z: 200, yaw: 90 * D, pitch: 0, roll: 0, ext: 2 }; // al cercle de radi 120, en tangent
-    var bullets = [], cool = 0, lastExt = false, extT = 0;
+    var p = { x: 320, y: 60, z: 200, yaw: 90 * D, pitch: 0, roll: 0, ext: 2, alive: 1, burn: 0 }; // cercle de radi 120, en tangent
+    var bullets = [], cool = 0, lastExt = false, extT = 0, burned = false, killed = false;
     var clamp = function (v, a) { return Math.max(-a, Math.min(a, v)); };
     var adiff = function (a, b) { return Math.atan2(Math.sin(a - b), Math.cos(a - b)); };
 
     setInterval(function () {
       var el = (Date.now() - start) / 1000, s = el < 3 ? 'countdown' : 'playing';
-      if (s === 'playing') {
+      if (s === 'playing' && p.alive) {
         var spd = extT > 0 ? 16 : 40;
         p.yaw += fakeIn.yaw * 90 * D * dt;
         p.pitch += clamp(fakeIn.pitch * 45 * D - p.pitch, 60 * D * dt); // sense entrada torna a 0
@@ -275,10 +380,14 @@
           bullets.push({ x: p.x + dx * 4, y: p.y + dy * 4, z: p.z + dz * 4, vx: dx * 160, vy: dy * 160, vz: dz * 160, life: 1.5 });
         }
         if (fakeIn.ext && !lastExt && p.ext > 0 && extT <= 0) { p.ext--; extT = 2.5; }
+        if (extT > 0 && extT - dt <= 0 && p.burn) { p.burn = 0; onEvent({ t: 'extinguished', id: 'me' }); }
         lastExt = fakeIn.ext; extT -= dt;
-        bullets = bullets.filter(function (b) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; return (b.life -= dt) > 0; });
+        if (el > 6 && !burned) { burned = true; p.burn = 1; onEvent({ t: 'burn', victim: 'me', by: 'e1' }); }
+        if (el > 9 && !killed && QS.get('mort') === '1') { killed = true; p.alive = 0; onEvent({ t: 'kill', victim: 'me', by: 'e1' }); }
       }
-      var rows = [['me', p.x, p.y, p.z, p.yaw, p.pitch, p.roll, 1, extT > 0 ? 16 : 0, p.ext]];
+      bullets = bullets.filter(function (b) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; return (b.life -= dt) > 0; });
+      var flags = (p.burn ? 1 : 0) | (extT > 0 ? 16 : 0) | (el > 3 && el < 12 ? 2 : 0);
+      var rows = [['me', p.x, p.y, p.z, p.yaw, p.pitch, p.roll, p.alive, flags, p.ext]];
       ['e1', 'e2'].forEach(function (id, i) {
         var a = el * 0.35 + i * Math.PI, r = 90 + i * 30;
         rows.push([id, 200 + Math.cos(a) * r, 60 + i * 15, 200 + Math.sin(a) * r, a + Math.PI / 2, 0, 0.5, 1, 0, 2]);

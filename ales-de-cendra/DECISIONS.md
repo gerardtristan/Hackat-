@@ -22,3 +22,6 @@ Decisions del pilot, una línia cadascuna (la més simple quan hi havia dubte).
 - **Integració a Tankada:** una sola línia al seu server/index.js: `require('../ales-de-cendra/server').mount(app, io)`.
 - **Foc i power-ups:** un segon impacte mentre s'apaga també tomba; fora de la tempesta l'avió es torna a encendre el tick següent; el primer anell surt als 12 s; ids d'anell numèrics; turbo i triple es renoven (no s'acumulen); +1 extintor pot passar de 2; els anells poden sortir dins la tempesta. rooms.js guarda el flanc de l'extintor a player.extPressed (es buida a cada ronda).
 - **Arrencada a sim.js:** límit de 20 s (amb la màquina carregada 8 s no n'hi havia prou).
+- **Brúixola:** N = -z del món (amunt a la vista zenital), E = +x; rumb = yaw + 90°.
+- **Sentits del pitch:** joystick amunt = morro amunt (arcade); giroscopi: allunyar la part de dalt del mòbil = morro avall (com una palanca). Es manté així; si a les proves confon, és una línia a controls.js.
+- **Giroscopi:** calibrar amb el mòbil inclinat (prop de la vertical els angles salten; apuntat com a shortcut a controls.js).
