@@ -11,3 +11,7 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Tràiler:** `<video preload="none">` perquè no demani trailer.mp4 fins que algú premi play (encara no hi ha vídeo).
 - **favicon.ico:** el servidor respon 204 per evitar un 404 a la consola.
 - **Reconnexió ràpida:** si un mòbil torna a entrar abans que el servidor detecti la desconnexió (~20 s), rep name_taken. Es revisa a l'onada 3 (robustesa).
+- **game.js amb temps simulat:** totes les fases (countdown, round_end) van per `step(io, room, dt)` sense setTimeout, perquè tests/sim.js pugui provar rondes i game_over sense esperar.
+- **hit amb by:null:** quan un jugador es desconnecta en plena ronda el seu tanc mor i s'envia `{type:"hit", victim, by:null}`. Els clients ho han d'acceptar.
+- **Qui espera la propera ronda** veu la vista de joc amb el missatge "Espera la propera ronda" (no la pantalla d'espera).
+- **Compte enrere al client:** el protocol no envia els segons; cada client compta 3 s des del primer state en countdown.

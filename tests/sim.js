@@ -129,7 +129,184 @@ async function main() {
     r.sock.disconnect();
   });
 
+  // --- Partida per socket ---
+  let lastState;
+  screen.on('state', (d) => (lastState = d));
+  const tankOf = (id) => lastState?.p.find((t) => t[0] === id);
+  const anna = players[0], biel = players[1];
+
+  await check('game:start envia map 24x14 i state en countdown', async () => {
+    const map = wait(screen, 'map');
+    const cd = wait(screen, 'state', (d) => d.s === 'countdown');
+    screen.emit('game:start', {});
+    const m = await map;
+    assert.strictEqual(m.w, 24); assert.strictEqual(m.h, 14); assert.strictEqual(m.tile, 40);
+    assert.strictEqual(m.walls.length, 14);
+    assert.ok(m.walls.every((r) => r.length === 24 && /^[01]+$/.test(r)));
+    const s = await cd;
+    assert.strictEqual(s.p.length, 3);
+    for (const t of s.p) {
+      assert.ok(Number.isInteger(t[1]) && Number.isInteger(t[2]), 'x i y han de ser enters');
+      assert.strictEqual(t[3], Math.round(t[3] * 100) / 100, "l'angle ha de tenir 2 decimals");
+    }
+  });
+
+  await check('countdown passa a playing en ~3 s', async () => {
+    await wait(screen, 'state', (d) => d.s === 'playing', 4500);
+  });
+
+  await check('input move=1 canvia la posició', async () => {
+    const before = tankOf(anna.id).slice();
+    anna.sock.emit('input', { turn: 0, move: 1, fire: false });
+    await sleep(400);
+    anna.sock.emit('input', { turn: 0, move: 0, fire: false });
+    const after = tankOf(anna.id);
+    assert.ok(after[1] !== before[1] || after[2] !== before[2], 'el tanc no s\'ha mogut');
+  });
+
+  await check('fire crea una bala i mantenir-lo no en crea més', async () => {
+    assert.strictEqual(lastState.b.length, 0);
+    anna.sock.emit('input', { turn: 0, move: 0, fire: true });
+    let max = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 500) { max = Math.max(max, lastState.b.length); await sleep(20); }
+    assert.strictEqual(max, 1, `bales vistes: ${max}`);
+    anna.sock.emit('input', { turn: 0, move: 0, fire: false });
+  });
+
+  let dani;
+  await check('qui entra a mitja ronda espera (waiting) i no surt a state.p', async () => {
+    const r = await join(code, 'Dani');
+    assert.ok(r.ok); assert.strictEqual(r.ok.waiting, true);
+    await sleep(100);
+    assert.ok(!tankOf(r.ok.id), 'el jugador en espera no hauria de tenir tanc');
+    dani = r;
+  });
+
+  await check('desconnectar-se en plena ronda mata el tanc; reconnexió pel nom', async () => {
+    biel.sock.disconnect();
+    await wait(screen, 'state', (d) => d.p.some((t) => t[0] === biel.id && !t[4]));
+    const r = await join(code, 'Biel');
+    assert.ok(r.ok); assert.strictEqual(r.ok.id, biel.id); assert.strictEqual(r.ok.color, biel.color);
+    biel.sock = r.sock;
+  });
+
+  await check('game:restart posa els punts a zero i envia un map nou', async () => {
+    const map = wait(screen, 'map');
+    const lobby = wait(screen, 'lobby', (d) => d.players.every((p) => p.score === 0));
+    screen.emit('game:restart', {});
+    await Promise.all([map, lobby]);
+    const s = await wait(screen, 'state', (d) => d.s === 'countdown');
+    assert.ok(s.p.some((t) => t[0] === dani.ok.id), "el jugador en espera entra a la ronda nova");
+  });
+
+  // --- Proves unitàries del motor (temps simulat amb step) ---
+  unitTests();
+  for (const [name, fn] of unit) await check(name, fn);
+
   console.log(`\nTot correcte: ${passed} proves`);
+}
+
+const unit = [];
+function unitTests() {
+  const game = require('../server/game');
+  const MAP = require('../server/map');
+  const log = [];
+  const fakeIo = { to: () => ({ emit: (ev, d) => log.push([ev, d]) }) };
+  const DT = 1 / 30;
+  const run = (room, secs) => { for (let i = 0; i < Math.round(secs / DT); i++) game.step(fakeIo, room, DT); };
+  // Sala de prova amb n jugadors, ja en "playing"
+  function unitRoom(n = 2) {
+    const room = { code: 'UNIT', state: 'lobby', players: [] };
+    for (let i = 0; i < n; i++) room.players.push({ id: `u${i + 1}`, name: `U${i + 1}`, color: '#fff', score: 0, connected: true, waiting: false, input: { turn: 0, move: 0, fire: false } });
+    game.start(fakeIo, room);
+    game.stop(room); // sense bucle real: avancem a mà
+    run(room, 3.1);
+    assert.strictEqual(room.state, 'playing');
+    return room;
+  }
+  const tank = (room, id) => room.game.tanks.find((t) => t.id === id);
+  const place = (room, id, x, y, angle) => Object.assign(tank(room, id), { x, y, angle });
+  // Distància mínima del centre a qualsevol rajola de paret
+  function wallDist(x, y) {
+    let best = Infinity;
+    MAP.walls.forEach((row, r) => [...row].forEach((c, col) => {
+      if (c !== '1') return;
+      const dx = x - Math.max(col * 40, Math.min(x, col * 40 + 40));
+      const dy = y - Math.max(r * 40, Math.min(y, r * 40 + 40));
+      best = Math.min(best, Math.hypot(dx, dy));
+    }));
+    return best;
+  }
+
+  unit.push(['cap tanc travessa parets (8 sortides x 8 direccions, 6 s)', async () => {
+    for (let a = 0; a < 8; a++) {
+      const room = unitRoom(8);
+      room.players.forEach((p) => (p.input = { turn: 0, move: 1, fire: false }));
+      room.game.tanks.forEach((t) => (t.angle = (a * Math.PI) / 4));
+      for (let i = 0; i < 180; i++) {
+        game.step(fakeIo, room, DT);
+        for (const t of room.game.tanks) assert.ok(wallDist(t.x, t.y) >= 14 - 0.01, `tanc dins la paret a (${t.x},${t.y})`);
+      }
+    }
+  }]);
+
+  unit.push(['màxim 3 bales vives per tanc', async () => {
+    const room = unitRoom(2);
+    place(room, 'u1', 300, 300, Math.PI / 2); // lluny de l'altre tanc
+    const p = room.players[0];
+    for (let i = 0; i < 5; i++) {
+      p.input.fire = true; run(room, DT);
+      p.input.fire = false; run(room, DT);
+    }
+    assert.strictEqual(room.game.bullets.filter((b) => b.owner === 'u1').length, 3);
+  }]);
+
+  unit.push(['un impacte mata, event hit i round_end amb punt', async () => {
+    const room = unitRoom(2);
+    place(room, 'u1', 200, 80, 0);
+    place(room, 'u2', 320, 80, Math.PI);
+    log.length = 0;
+    room.players[0].input.fire = true;
+    run(room, 1);
+    assert.ok(log.some(([ev, d]) => ev === 'event' && d.type === 'hit' && d.victim === 'u2' && d.by === 'u1'), 'falta event hit');
+    assert.strictEqual(tank(room, 'u2').alive, false);
+    assert.ok(log.some(([ev, d]) => ev === 'event' && d.type === 'round_end' && d.winner === 'u1'), 'falta round_end');
+    assert.strictEqual(room.players[0].score, 1);
+    assert.strictEqual(room.state, 'round_end');
+    log.length = 0;
+    run(room, 3.1);
+    assert.strictEqual(room.state, 'countdown');
+    assert.ok(log.some(([ev]) => ev === 'map'), 'cada ronda nova envia map');
+  }]);
+
+  unit.push(['la bala pròpia també mata (després de 0,15 s)', async () => {
+    const room = unitRoom(2);
+    place(room, 'u1', 300, 200, -Math.PI / 2); // dispara amunt, rebota i torna
+    place(room, 'u2', 860, 460, 0);
+    room.players[0].input.fire = true;
+    run(room, 2);
+    assert.strictEqual(tank(room, 'u1').alive, false);
+  }]);
+
+  unit.push(['game_over a 5 punts', async () => {
+    const room = unitRoom(2);
+    room.players[0].score = 4;
+    place(room, 'u1', 200, 80, 0);
+    place(room, 'u2', 320, 80, Math.PI);
+    log.length = 0;
+    room.players[0].input.fire = true;
+    run(room, 4.5);
+    assert.ok(log.some(([ev, d]) => ev === 'event' && d.type === 'game_over' && d.winner === 'u1'), 'falta game_over');
+    assert.strictEqual(room.state, 'game_over');
+  }]);
+
+  unit.push(['desconnexió en plena ronda mata el tanc', async () => {
+    const room = unitRoom(3);
+    game.playerLeft(fakeIo, room, room.players[2]);
+    assert.strictEqual(tank(room, 'u3').alive, false);
+    assert.strictEqual(room.state, 'playing');
+  }]);
 }
 
 main()

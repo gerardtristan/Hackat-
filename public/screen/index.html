@@ -35,9 +35,24 @@
     #start:disabled { background: #3a3d44; color: #8a8d94; cursor: not-allowed; }
     .hint { font-size: 18px; opacity: .6; margin-top: 12px; }
 
-    /* Partida (onada 2) */
+    /* Partida: canvas a tota la pantalla, marcador a la dreta (SIDE = 300 px a screen.js) */
     #game { position: fixed; inset: 0; }
     #game canvas { width: 100%; height: 100%; display: block; }
+    #side { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; padding: 24px 24px 24px 0; }
+    .small-code { font-family: 'Russo One', sans-serif; font-size: 22px; opacity: .8; margin: 0 0 20px; }
+    .small-code b { color: #ffcc33; letter-spacing: 3px; }
+    #score { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+    #score li { display: flex; align-items: center; gap: 10px; background: #1f2227; border-radius: 6px; padding: 10px 12px; font-size: 20px; }
+    #score li.off { opacity: .35; filter: grayscale(1); }
+    #score .sw { width: 20px; height: 20px; border-radius: 6px; flex: none; }
+    #score .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #score .pts { color: #ffcc33; font-family: 'Russo One', sans-serif; font-size: 26px; }
+    #banner { position: absolute; top: 0; left: 0; right: 300px; bottom: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+      font-family: 'Russo One', sans-serif; font-size: 96px; color: #ffcc33; text-align: center; text-shadow: 0 4px 0 #000, 0 0 24px rgba(0,0,0,.8); }
+    #final { position: absolute; inset: 0; background: rgba(20,22,26,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+    #final .label { font-size: 32px; }
+    #winner { font-family: 'Russo One', sans-serif; font-size: 140px; line-height: 1; text-align: center; }
+    #restart { background: #ffcc33; color: #14161a; border: 0; border-radius: 6px; font-size: 32px; padding: 18px 48px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -61,6 +76,16 @@
 
   <section id="game" class="hidden">
     <canvas id="canvas"></canvas>
+    <aside id="side">
+      <p class="small-code">Sala <b id="code2"></b></p>
+      <ul id="score"></ul>
+    </aside>
+    <div id="banner"></div>
+    <div id="final" class="hidden">
+      <p class="label">Guanya la partida</p>
+      <div id="winner"></div>
+      <button id="restart">Tornar a jugar</button>
+    </div>
   </section>
 
   <script src="/socket.io/socket.io.js"></script>
