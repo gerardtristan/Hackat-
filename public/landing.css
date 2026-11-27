@@ -397,3 +397,17 @@ ul { list-style: none; }
   #bg { display: none; }
   .join { animation: none; }
 }
+
+/* ===== ENLLAÇ "TOTS ELS JOCS" (barra de Tankada) ===== */
+.back-link {
+  font-size: 14px;
+  color: var(--wall);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+/* Mòbil: la barra no ha de desbordar */
+@media (max-width: 560px) {
+  .topbar nav .btn-ghost { display: none; }
+  .back-link { font-size: 13px; margin-right: 0; }
+  .topbar nav .btn { font-size: 15px; padding: 8px 12px; }
+}

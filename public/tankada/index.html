@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tankada · Batalla de tancs al projector</title>
+  <meta name="description" content="Batalla de tancs al projector. El teu mòbil és el comandament.">
+  <meta property="og:image" content="/assets/og.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/landing.css">
+</head>
+<body>
+
+  <!-- ===== BARRA FIXA ===== -->
+  <header class="topbar">
+    <a class="logo" href="/tankada/">TANKADA</a>
+    <nav>
+      <a class="back-link" href="/">← Tots els jocs</a>
+      <a class="btn btn-ghost" href="/screen">Crear partida</a>
+      <button class="btn btn-primary" data-join>Uneix-te</button>
+    </nav>
+  </header>
+
+  <!-- ===== HERO ===== -->
+  <section class="hero">
+    <canvas id="bg" aria-hidden="true"></canvas>
+    <div class="hero-content">
+      <h1>TANKADA</h1>
+      <p class="tagline">Batalla de tancs al projector. El teu mòbil és el comandament.</p>
+      <p class="subtitle">De 2 a 8 jugadors a la mateixa sala. Sense instal·lar res: escaneja el QR i juga.</p>
+      <div class="cta">
+        <button class="btn btn-primary btn-big" data-join>Uneix-te</button>
+        <a class="btn btn-ghost btn-big" href="/screen">Crear partida</a>
+      </div>
+      <form id="join" class="join" hidden>
+        <div class="join-row">
+          <input id="code" maxlength="4" placeholder="CODI" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="btn btn-primary" type="submit">Entra</button>
+        </div>
+        <p class="error" id="err"></p>
+      </form>
+      <p class="note">Crea la partida a l'ordinador del projector. Uneix-te des del mòbil.</p>
+    </div>
+  </section>
+
+  <!-- ===== QUÈ ÉS TANKADA ===== -->
+  <section id="que-es" class="section ground">
+    <div class="container">
+      <h2>Què és Tankada</h2>
+      <p>Tankada és un joc de batalla de tancs vist des de dalt, fet en 2h30 al Hackató UAB. La partida es veu sencera al projector. Cada jugador només veu el seu periscopi al mòbil, així que hauràs de mirar la pantalla gran per saber on són els altres. L'últim tanc viu guanya la ronda. Qui arriba primer a 5 rondes, guanya.</p>
+    </div>
+  </section>
+
+  <!-- ===== COM ES JUGA ===== -->
+  <section id="com-es-juga" class="section">
+    <div class="container">
+      <h2>Com es juga</h2>
+      <div class="steps">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <svg class="step-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="12" width="36" height="24" rx="3"/>
+            <line x1="24" y1="36" x2="24" y2="42"/>
+            <line x1="16" y1="42" x2="32" y2="42"/>
+          </svg>
+          <h3>Crea la sala</h3>
+          <p>Obre Tankada al projector i prem "Crear partida". Sortirà un codi de 4 lletres i un QR.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <svg class="step-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="12" y="4" width="24" height="40" rx="4"/>
+            <line x1="20" y1="38" x2="28" y2="38"/>
+          </svg>
+          <h3>Entra amb el mòbil</h3>
+          <p>Escaneja el QR o escriu el codi i el teu nom. Tindràs un tanc del teu color.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <svg class="step-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="24" cy="24" r="6"/>
+            <line x1="24" y1="6" x2="24" y2="14"/>
+            <line x1="24" y1="34" x2="24" y2="42"/>
+            <line x1="6" y1="24" x2="14" y2="24"/>
+            <line x1="34" y1="24" x2="42" y2="24"/>
+          </svg>
+          <h3>Dispara</h3>
+          <p>Mou-te amb el joystick, prem FOC i fes rebotar les bales a les parets. Que no et toquin.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== CAPTURES ===== -->
+  <section id="captures" class="section ground">
+    <div class="container">
+      <h2>Captures</h2>
+      <div class="captures-grid">
+        <figure class="capture">
+          <div class="capture-placeholder">Captura aviat</div>
+          <!-- <img src="/assets/screen.png" alt="La partida al projector" loading="lazy"> -->
+          <figcaption>La partida al projector, amb el marcador.</figcaption>
+        </figure>
+        <figure class="capture">
+          <div class="capture-placeholder">Captura aviat</div>
+          <!-- <img src="/assets/phone.png" alt="El periscopi al mòbil" loading="lazy"> -->
+          <figcaption>El periscopi al mòbil: joystick a l'esquerra, FOC a la dreta.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TRÀILER ===== -->
+  <section id="trailer" class="section">
+    <div class="container">
+      <h2>Mira-ho en 30 segons</h2>
+      <div class="video-wrap">
+        <video src="/assets/trailer.mp4" poster="/assets/poster.png" preload="none" muted loop playsinline controls></video>
+      </div>
+      <p class="muted-text">Gravat en una partida real amb l'equip.</p>
+    </div>
+  </section>
+
+  <!-- ===== REGLES ===== -->
+  <section id="regles" class="section ground">
+    <div class="container">
+      <h2>Regles</h2>
+      <ul class="rules-list">
+        <li>Un impacte i fora. També amb la teva pròpia bala.</li>
+        <li>Les bales reboten un cop a les parets.</li>
+        <li>Màxim 3 bales teves alhora.</li>
+        <li>L'últim viu suma 1 punt. Primer a 5, guanya.</li>
+        <li>Si entres a mitja ronda, jugues la següent.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== MODES DE JOC ===== -->
+  <section id="modes" class="section">
+    <div class="container">
+      <h2>Modes de joc</h2>
+      <ul class="rules-list">
+        <li><strong>Clàssica:</strong> el primer impacte t'encén. Apaga el foc amb l'extintor o explotes. Power-ups i tempesta.</li>
+        <li><strong>Equips:</strong> Groc contra Blau. Sense foc amic. Guanya l'equip que arriba a 5.</li>
+        <li><strong>Rei del turó:</strong> queda't sol a la zona per sumar punts. Si mors, tornes en 3 segons. Primer a 30.</li>
+        <li><strong>Caos de rebots:</strong> un tret mata i les bales reboten 4 cops.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== COM ESTÀ FET ===== -->
+  <section id="com-esta-fet" class="section">
+    <div class="container">
+      <h2>Com està fet</h2>
+      <p>Els mòbils envien els moviments a un servidor Node.js a Render. El servidor calcula la partida 30 vegades per segon i l'envia al projector i als mòbils amb Socket.IO. Tot el codi s'ha escrit en equip amb Claude Code, amb diversos agents d'IA treballant alhora.</p>
+      <div class="arch-diagram">
+        <div class="arch-box">Mòbils</div>
+        <span class="arch-arrow">→</span>
+        <div class="arch-box arch-box--server">Servidor (Render)</div>
+        <span class="arch-arrow">→</span>
+        <div class="arch-box">Pantalla</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== PEU ===== -->
+  <footer class="footer">
+    <div class="container">
+      <p class="footer-title">Fet al Hackató UAB 2026 · TIAE</p>
+      <p class="footer-team">Equip: <!-- noms de l'equip, separats per punts volats --></p>
+      <p class="footer-links">Codi: <a href="https://github.com/gerardtristan/Hackat-">GitHub · Hackato</a></p>
+      <p class="footer-note">Joc original. Nom, art i mapa propis.</p>
+    </div>
+  </footer>
+
+  <script src="/landing.js"></script>
+</body>
+</html>

@@ -32,3 +32,5 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Test de temps del generador:** mesura temps de CPU del procés (no de rellotge) perquè no falli quan la màquina va carregada.
 - **Tret triple:** pot superar el màxim de bales vives (el límit es comprova abans del tret); és el que fa valuós el power-up.
 - **Desconnexió en plena ronda:** el tanc mor amb `hit {by:null}` però sense `kill` (no hi ha causa "desconnexió" i no volem desconnexions al registre de baixes).
+- **Web:** / és el hub dels 3 jocs; la landing de Tankada és a /tankada
+- **Turbo Kart:** es serveix a /kart dins del servidor de Tankada; el WebSocket del kart és qualsevol upgrade que no sigui /socket.io (Socket.IO amb destroyUpgrade: false). Còpia del seu historial git a ..	urbo-kart-git-backup.

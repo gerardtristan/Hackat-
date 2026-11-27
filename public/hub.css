@@ -1,0 +1,249 @@
+/* ===== HUB DELS 3 JOCS: només el que és nou (la base és landing.css) ===== */
+
+/* Àncores per sota de la barra fixa */
+html { scroll-padding-top: 80px; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+/* ===== ACCESSIBILITAT ===== */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 200;
+  padding: 10px 16px;
+  background: var(--accent);
+  color: var(--bg);
+  font-family: var(--font-title);
+  border-radius: var(--radius);
+}
+.skip-link:focus { top: 8px; text-decoration: none; }
+
+/* Focus visible a tot el que és interactiu */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+video:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* ===== BARRA ===== */
+.hub-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--wall);
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+.hub-nav a:hover { color: var(--accent); text-decoration: none; }
+
+/* ===== HERO ===== */
+.hero .hub-title {
+  font-size: clamp(36px, 8vw, 80px);
+  line-height: 1.05;
+}
+
+/* ===== GRAELLA DE JOCS ===== */
+.games {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  max-width: 720px;
+  margin: 24px auto 0;
+}
+
+.game-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  background-color: var(--ground);
+  background-image:
+    linear-gradient(rgba(0,0,0,.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.18) 1px, transparent 1px);
+  background-size: 40px 40px;
+  border: 2px solid var(--wall);
+  border-top: 6px solid var(--game, var(--accent));
+  border-radius: var(--radius);
+}
+/* hidden ha de guanyar sempre (tràiler i formulari) */
+.game-card [hidden] { display: none !important; }
+
+.game-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.game-name {
+  flex: 1 1 auto;
+  font-size: 26px;
+  line-height: 1.1;
+  color: var(--game, var(--accent));
+}
+.game-players { font-size: 14px; color: var(--muted); }
+.game-badge {
+  font-family: var(--font-title);
+  font-size: 12px;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--wall);
+  color: var(--bg);
+}
+.game-tagline { font-weight: 600; font-size: 17px; }
+.game-desc { font-size: 15px; color: var(--text); opacity: .85; }
+
+/* ===== CARRUSEL DE CAPTURES (scroll-snap) ===== */
+.game-gallery {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  border-radius: var(--radius);
+  padding-bottom: 6px;
+}
+.shot {
+  flex: 0 0 88%;
+  aspect-ratio: 16 / 9;
+  scroll-snap-align: start;
+  border: 2px solid var(--wall);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: rgba(0,0,0,.3);
+}
+.shot:only-child { flex-basis: 100%; }
+.shot img { width: 100%; height: 100%; object-fit: cover; }
+.shot-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--game, var(--wall));
+  background: rgba(0,0,0,.3);
+  background: color-mix(in srgb, var(--game, var(--wall)) 14%, var(--bg));
+  color: var(--game, var(--wall));
+  font-family: var(--font-title);
+  font-size: 20px;
+}
+
+/* ===== TRÀILER ===== */
+.game-trailer {
+  border: 2px solid var(--wall);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.game-trailer video { width: 100%; }
+
+/* ===== ACCIONS ===== */
+.game-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: auto;
+}
+.game-actions .btn { width: 100%; min-height: 52px; }
+
+/* ===== ENTRAR AMB CODI ===== */
+.game-join-label {
+  display: block;
+  font-size: 14px;
+  color: var(--wall);
+  margin-bottom: 6px;
+}
+.game-join .join-row { justify-content: flex-start; }
+.game-join .join-row .btn { min-height: 52px; }
+.game-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 200px;
+  font-family: var(--font-title);
+  font-size: clamp(24px, 8vw, 32px);
+  text-align: center;
+  letter-spacing: .3em;
+  padding: 8px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  text-transform: uppercase;
+}
+.game-code::placeholder { color: var(--muted); letter-spacing: .3em; }
+.game-code:focus { box-shadow: 0 0 0 3px rgba(255,204,51,.3); }
+
+.game-more {
+  align-self: flex-start;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--game, var(--accent));
+  padding: 6px 0;
+}
+
+/* ===== ESTATS ===== */
+.game-card.is-soon { filter: saturate(.35); border-top-style: dashed; }
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.btn:disabled:active,
+.btn[disabled]:active { transform: none; }
+.btn-primary:disabled:active,
+.btn-primary[disabled]:active { border-bottom-width: 3px; }
+.btn-ghost:disabled:hover,
+.btn-ghost[disabled]:hover { background: transparent; }
+
+/* ===== FET AMB IA ===== */
+.ia-list { max-width: 640px; margin: 0 auto; }
+.ia-list li {
+  position: relative;
+  padding-left: 24px;
+  margin-bottom: 12px;
+}
+.ia-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: .55em;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+/* ===== PUNTS DE TALL ===== */
+/* Mòbil: la barra només porta el logo (els jocs són a "Tria el joc") */
+@media (max-width: 599px) {
+  .topbar .hub-nav { display: none; }
+  .game-card { padding: 16px; }
+}
+@media (min-width: 600px) and (max-width: 799px) {
+  .hub-nav a { font-size: 13px; padding: 0 6px; }
+}
+/* Tauleta: una columna ampla, botons en parella */
+@media (min-width: 600px) and (max-width: 999px) {
+  .game-actions { grid-template-columns: 1fr 1fr; }
+}
+/* Projector i escriptori: les 3 targetes en fila */
+@media (min-width: 1000px) {
+  .games { grid-template-columns: repeat(3, 1fr); max-width: none; }
+  .game-name { font-size: 24px; }
+}
+
+/* ===== MENYS MOVIMENT ===== */
+@media (prefers-reduced-motion: reduce) {
+  html, .game-gallery { scroll-behavior: auto; }
+  .btn { transition: none; }
+  .btn:active { transform: none; }
+}
