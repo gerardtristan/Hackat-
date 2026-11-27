@@ -9,7 +9,7 @@ window.ACControls = (function () {
   var extLatch = false; // un toc ràpid d'EXTINTOR no es perd encara que l'enviament hagi d'esperar
   var emit = function () {}, active = false, lastSend = 0, timer = null;
   var joy = { id: null, x0: 0, y0: 0 }, fireId = null, keys = {};
-  var api = { input: input, gyro: null, mode: 'joy', onRecenter: function () {}, notice: function () {} };
+  var api = { input: input, gyro: null, mode: 'joy', onRecenter: function () {}, notice: function () {}, onButton: function () {} };
   var $ = function (id) { return document.getElementById(id); };
   var clamp1 = function (v) { return Math.max(-1, Math.min(1, v)); };
   var round2 = function (v) { return Math.round(v * 100) / 100; };
@@ -162,6 +162,7 @@ window.ACControls = (function () {
     else if (c === 'ext') { if (extId === null) { extId = id; pressExt(true); } }
     else if (c === 'recenter') recenter();
     else if (c === 'mode') toggleMode();
+    else if (c) api.onButton(c); // altres botons (silenci): els porta play.js
     else if (joy.id === null && x < innerWidth / 2) joyStart(id, x, y);
   }
   function release(id) {

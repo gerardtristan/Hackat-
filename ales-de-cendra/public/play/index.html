@@ -94,6 +94,17 @@
     #msg { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font: 400 clamp(24px, 9dvh, 48px) "Russo One", sans-serif;
       color: var(--text); text-shadow: 0 2px 8px #000; pointer-events: none; padding: 0 20%; }
     #msg.num { font-size: clamp(70px, 32dvh, 160px); color: var(--accent); top: 18%; }
+    #team { margin-left: 8px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #14161a; font: 400 13px "Russo One", sans-serif; }
+    #zone { position: absolute; left: 0; right: 0; top: calc(max(6px, env(safe-area-inset-top)) + 68px); text-align: center;
+      font: 400 16px "Russo One", sans-serif; color: var(--accent); text-shadow: 0 1px 3px #000; pointer-events: none; }
+    #zone.in { color: #7dff7a; font-size: 20px; }
+    #mute { pointer-events: auto; padding: 8px 10px; font-size: 14px; background: rgba(20,22,26,.7); color: var(--text); border: 2px solid var(--line); }
+    #arrows i.mate { border-left-color: transparent; }
+    #arrows i.mate::before { content: ""; position: absolute; left: -20px; top: -8px; width: 12px; height: 12px;
+      border-top: 3px solid currentColor; border-right: 3px solid currentColor; transform: rotate(45deg); }
+    #arrows i.zone { border-left-color: transparent; }
+    #arrows i.zone::before { content: ""; position: absolute; left: -22px; top: -12px; width: 0; height: 0;
+      border-top: 12px solid transparent; border-bottom: 12px solid transparent; border-left: 22px solid #ffcc33; }
     #warn { position: absolute; left: 0; right: 0; bottom: 24%; text-align: center; font: 400 22px "Russo One", sans-serif;
       color: #ff7a1a; text-shadow: 0 2px 6px #000; pointer-events: none; }
     #fire { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
@@ -159,13 +170,15 @@
     <div id="cross"></div>
     <div id="arrows"></div>
     <div id="hud">
-      <div><span id="hudName" class="big"></span><ul id="board"></ul></div>
+      <div><span id="hudName" class="big"></span><span id="team" hidden></span><ul id="board"></ul></div>
       <div id="hudTop">
         <button id="mode" type="button" data-ctl="mode">JOYSTICK</button>
         <button id="recenter" type="button" data-ctl="recenter">RECENTRAR</button>
+        <button id="mute" type="button" data-ctl="mute">SO</button>
       </div>
-      <span><b id="hudScore">0</b> punts</span>
+      <span><b id="hudScore">0</b><span id="goal"></span> punts</span>
     </div>
+    <div id="zone" hidden></div>
     <div id="compass"><div id="strip"></div></div>
     <div id="alt"><b id="altY">0</b>ALTURA<b id="altG">0</b>SOBRE TERRA</div>
     <div id="terra" hidden>Terra!</div>
@@ -185,6 +198,7 @@
   <script src="/ales/shared/colors.js"></script>
   <script src="/ales/shared/plane.js"></script>
   <script src="/ales/shared/scene.js"></script>
+  <script src="/ales/play/sound.js"></script>
   <script src="/ales/play/controls.js"></script>
   <script src="/ales/play/play.js"></script>
 </body>

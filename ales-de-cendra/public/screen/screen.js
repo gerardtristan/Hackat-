@@ -82,15 +82,39 @@
     $('hint').textContent = on < 2 ? 'Calen 2 pilots connectats' : 'Tot a punt. Prem Començar';
     renderScore();
   }
-  // Marcador lateral ordenat per punts; clic = seguir l'avió
+  // Equips per ordre d'entrada: posicions parelles A, senars B
+  var TEAMS = { A: '#ff8a3a', B: '#5fc8ff' };
+  function teamOf(id) { return players.findIndex(function (p) { return p.id === id; }) % 2 ? 'B' : 'A'; }
+  var kings = {}; // Rei del cel: ids dins la zona ara mateix
+
+  // Marcador lateral ordenat per punts (agrupat per equips a Equips; amb /30 i barra al Rei); clic = seguir l'avió
   function renderScore() {
     var sc = $('score');
     sc.innerHTML = '';
-    players.slice().sort(function (a, b) { return b.score - a.score; }).forEach(function (p) {
-      var li = playerRow(p, p.score);
+    var sorted = players.slice().sort(function (a, b) { return b.score - a.score; });
+    var row = function (p) {
+      var li = playerRow(p, gameMode === 'rei' ? p.score + '/30' : p.score);
       if (p.id === follow) li.classList.add('sel');
-      li.onclick = function () { setFollow(follow === p.id ? null : p.id); };
+      if (gameMode === 'equips') li.style.borderLeft = '4px solid ' + TEAMS[teamOf(p.id)];
+      if (gameMode === 'rei') {
+        var pc = Math.min(100, p.score / 30 * 100);
+        li.style.background = 'linear-gradient(90deg, rgba(255,204,51,.28) ' + pc + '%, #1f2227 ' + pc + '%)';
+        if (kings[p.id]) li.classList.add('king');
+      }
+      li.onclick = function () { director = false; setFollow(follow === p.id ? null : p.id); };
       sc.appendChild(li);
+    };
+    if (gameMode !== 'equips') return sorted.forEach(row);
+    ['A', 'B'].forEach(function (t) {
+      var members = sorted.filter(function (p) { return teamOf(p.id) === t; });
+      var head = document.createElement('li');
+      head.className = 'team';
+      head.style.color = TEAMS[t];
+      head.innerHTML = '<span class="name"></span><span class="pts"></span>';
+      head.firstChild.textContent = 'Equip ' + t;
+      head.lastChild.textContent = members.reduce(function (s, p) { return s + p.score; }, 0);
+      sc.appendChild(head);
+      members.forEach(row);
     });
   }
   function applyScores(scores) {
@@ -131,7 +155,7 @@
     prev = cur = null; // ronda nova: no interpolem des de les posicions velles
     if (world) world.setMap(m);
     $('biome').textContent = (world ? world.biome.nom : '') + (gameMode === 'caos' ? ' · CAOS' : '');
-    if (gameMode === 'caos') roundMsg = { text: 'CAOS', until: performance.now() + 2500 };
+    renderScore(); // el mode pot haver canviat (equips, rei)
     $('final').classList.add('hidden');
     showGame();
   });
@@ -140,7 +164,10 @@
   socket.on('state', function (st) {
     st.at = performance.now();
     if (st.s === 'countdown' && (!cur || cur.s !== 'countdown')) countdownAt = st.at;
-    if (st.s === 'playing' && cur && cur.s === 'countdown') tone(880, 0.3, 'square', 0.12);
+    if (st.s === 'playing' && cur && cur.s === 'countdown') {
+      tone(880, 0.3, 'square', 0.12);
+      if (gameMode === 'caos') roundMsg = { text: 'CAOS', until: st.at + 1500 };
+    }
     // Tret: hi ha més bales que abans (com a molt un so cada 70 ms)
     if (st.s === 'playing' && cur && st.b.length > cur.b.length && st.at - lastShot > 70) { lastShot = st.at; shot(); }
     prev = cur;
@@ -222,17 +249,43 @@
     follow = id;
     renderScore();
   }
+  // Auto-director: 10 s sense teclat ni ratolí durant playing -> segueix sol el combat més proper; tecla o clic el treu
+  var director = false, idleAt = performance.now(), dirNext = 0;
+  function wake() {
+    idleAt = performance.now();
+    if (director) { director = false; setFollow(null); }
+  }
+  addEventListener('mousedown', wake);
+  addEventListener('mousemove', function () { if (!director) idleAt = performance.now(); });
   addEventListener('keydown', function (e) {
+    wake();
     if (e.key === '0' || e.key === 'Escape') setFollow(null);
     else if (e.key >= '1' && e.key <= '8' && players[e.key - 1]) setFollow(players[e.key - 1].id);
   });
+  // Tria: un avió de la parella viva més propera; si no n'hi ha, el líder viu
+  function directorPick(list) {
+    var alive = list.filter(function (q) { return q.alive; }), best = null, bd = Infinity;
+    for (var i = 0; i < alive.length; i++) for (var j = i + 1; j < alive.length; j++) {
+      var a = alive[i], b = alive[j], d = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (!best && alive.length) best = alive.slice().sort(function (a, b) { return (byId(b.id) || { score: 0 }).score - (byId(a.id) || { score: 0 }).score; })[0];
+    return best ? best.id : null;
+  }
+  function updateDirector(now, list) {
+    if (!director && cur.s === 'playing' && now - idleAt > 10000) { director = true; dirNext = 0; }
+    var followAlive = list.some(function (q) { return q.id === follow && q.alive; });
+    if (director && (now > dirNext || !followAlive)) { dirNext = now + 8000; setFollow(directorPick(list)); }
+    $('director').classList.toggle('hidden', !director);
+  }
+
   var camTarget = new THREE.Vector3(), look = new THREE.Vector3();
   function updateCamera(now) {
     var cam = world.camera, p = follow && lastPos[follow];
     if (p) {
       var yaw = p.yaw;
       camTarget.set(p.x - Math.cos(yaw) * 18, p.y + 6, p.z - Math.sin(yaw) * 18);
-      cam.position.lerp(camTarget, 0.12);
+      cam.position.lerp(camTarget, director ? 0.05 : 0.12); // el director canvia d'avió més suau
       look.set(p.x + Math.cos(yaw) * 10, p.y, p.z + Math.sin(yaw) * 10);
       cam.lookAt(look);
     } else {
@@ -262,6 +315,8 @@
       var p = byId(q.id), name = p ? p.name : q.id;
       if (el.textContent !== name) el.textContent = name;
       el.style.borderColor = q.color;
+      el.style.outline = gameMode === 'equips' ? '2px solid ' + TEAMS[teamOf(q.id)] : '';
+      el.style.color = kings[q.id] ? '#ffcc33' : '';
       el.style.left = ((proj.x + 1) / 2 * W) + 'px';
       el.style.top = ((1 - proj.y) / 2 * H) + 'px';
     });
@@ -302,6 +357,13 @@
     world.updateRings(cur.r);
     world.updateStorm(cur.z || null);
     world.updateZone(cur.h || null);
+    // Rei del cel: qui és dins el cilindre (y de cy-25 a cy+25); si canvia, es repinta el marcador
+    var h = cur.h, nk = {};
+    if (h) list.forEach(function (q) {
+      if (q.alive && (q.x - h[0]) * (q.x - h[0]) + (q.z - h[2]) * (q.z - h[2]) < h[3] * h[3] && Math.abs(q.y - h[1]) <= 25) nk[q.id] = true;
+    });
+    if (Object.keys(nk).join() !== Object.keys(kings).join()) { kings = nk; renderScore(); }
+    updateDirector(now, list);
     drawBooms(now);
     updateCamera(now);
     world.render();
@@ -408,7 +470,7 @@
       // ?biome=X: busca una llavor d'aquest bioma (màx. 500 intents)
       for (var tries = 0; wantBiome && window.TERRAIN && t.biome !== wantBiome && tries < 500; tries++) t = TERRAIN.generate(s0 = seed++);
       fire('map', { seed: s0, biome: t.biome, size: 400, res: 64, bridges: t.bridges, rings: [] });
-      var t0 = performance.now(), ended = false, next = 0;
+      var t0 = performance.now(), ended = false, next = 0, sec = 0;
       var winner = Math.random() < 0.15 ? null : fp[Math.floor(Math.random() * 2)].id;
       // Guió de la ronda falsa (segons de joc): foc, extintor, escut, pont, baixes
       var script = [
@@ -459,16 +521,20 @@
           fire('event', ev);
         }
         // Tempesta des dels 2 s: es tanca de radi 220 a 60
-        var z = tp > 2 ? [200, 200, r1(Math.max(60, 220 - (tp - 2) * 15))] : null;
-        fire('state', { t: Math.round(tt * 1000), s: s, p: p, b: b, r: s === 'playing' ? ringsAt(tp) : [], z: z, k: k,
-          h: fakeMode === 'rei' ? [r1(200 + Math.cos(tp / 5) * 60), 65, r1(200 + Math.sin(tp / 5) * 60), 30] : null });
+        var rei = fakeMode === 'rei';
+        var z = tp > 2 && !rei ? [200, 200, r1(Math.max(60, 220 - (tp - 2) * 15))] : null;
+        // Rei: la zona segueix Anna (és dins) i suma 1 punt per segon
+        var a0 = at(0, tp), sc = null;
+        if (rei && s === 'playing' && Math.floor(tp) > sec) { sec = Math.floor(tp); fp[0].score++; sc = {}; fp.forEach(function (pl) { sc[pl.id] = pl.score; }); }
+        fire('state', { t: Math.round(tt * 1000), s: s, p: p, b: b, r: s === 'playing' ? ringsAt(tp) : [], z: z, k: k, sc: sc || undefined,
+          h: rei ? [r1(a0.x), 65, r1(a0.z), 30] : null });
         if (s === 'round_end' && !ended) {
           ended = true;
           var w = fp.find(function (pl) { return pl.id === winner; });
           if (w) w.score++;
           var scores = {};
           fp.forEach(function (pl) { scores[pl.id] = pl.score; });
-          fire('round:end', { winner: winner, scores: scores });
+          fire('round:end', { winner: winner, scores: scores, team: fakeMode === 'equips' && winner ? (winner === 'p1' ? 'A' : 'B') : null });
           setTimeout(function () {
             lobby();
             if (w && w.score >= 5) { clearInterval(timer); fire('game:end', { winner: w.id, scores: scores }); }

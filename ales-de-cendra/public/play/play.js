@@ -13,11 +13,15 @@
   var ERRORS = { no_room: 'Aquesta sala no existeix', full: 'Sala plena', name_taken: 'Aquest nom ja juga' };
   var PU = { escut: 'Escut!', turbo: 'Turbo!', triple: 'Tret triple!', extintor: '+1 extintor' };
   var roster = {}, scores = {}; // id -> {name, color}, id -> punts
+  var mode = 'classica', teamOf = {}; // mode del lobby; equips: A = posicions parelles, B = senars
   var playing = false;
+  // So (sound.js); si no hi és, cap so i cap error
+  var S = window.ACSound || { unlock: function () {}, muted: function () { return true; }, setMuted: function () {},
+    shot: function () {}, hit: function () {}, boom: function () {}, pickup: function () {}, alarm: function () {}, engine: function () {} };
 
   // Elements del HUD en memòria i escriptures només quan el valor canvia (sense reflow cada frame)
   var E = {}, last = {};
-  ['msg', 'warn', 'extN', 'ext', 'game', 'gl', 'terra', 'burn', 'altY', 'altG', 'strip', 'board', 'toast', 'pu2', 'pu4', 'pu8', 'arrows']
+  ['msg', 'warn', 'extN', 'ext', 'game', 'gl', 'terra', 'burn', 'altY', 'altG', 'strip', 'board', 'toast', 'pu2', 'pu4', 'pu8', 'arrows', 'team', 'zone', 'goal', 'mute']
     .forEach(function (id) { E[id] = $(id); });
   function text(id, v) { v = String(v); if (last[id] !== v) { last[id] = v; E[id].textContent = v; } }
   function cls(id, c, on) { var k = id + '.' + c; if (last[k] !== on) { last[k] = on; E[id].classList.toggle(c, on); } }
@@ -31,12 +35,19 @@
   }
   C.notice = toast;
 
+  // Silenci (recordat a localStorage); qualsevol toc reprèn l'àudio si el navegador l'ha aturat
+  function muteLabel() { E.mute.textContent = S.muted() ? 'MUT' : 'SO'; }
+  muteLabel();
+  C.onButton = function (c) { if (c === 'mute') { S.unlock(); S.setMuted(!S.muted()); muteLabel(); } };
+  ['touchend', 'mousedown'].forEach(function (t) { document.addEventListener(t, S.unlock); });
+
   // Mostra només una secció; fora del formulari, gestos bloquejats
   function show(id) {
     ['join', 'wait', 'game'].forEach(function (s) { $(s).hidden = s !== id; });
     playing = id === 'game';
     document.documentElement.classList.toggle('locked', id !== 'join');
     C.setActive(playing);
+    if (!playing) S.engine(false, false);
     if (playing && world) world.resize();
   }
 
@@ -57,6 +68,7 @@
     if (me.code.length !== 4) { errEl.textContent = 'Escriu el codi de 4 lletres'; return; }
     if (!me.name) { errEl.textContent = 'Escriu el teu nom'; return; }
     C.onPlayClick(); // mateix clic: pantalla completa, permís del giroscopi (iOS) i calibratge
+    S.unlock(); // AudioContext dins del clic (iOS)
     try { localStorage.setItem('ales:nom', me.name); } catch (e2) {}
     errEl.textContent = '';
     btn.disabled = true;
@@ -127,9 +139,11 @@
   socket.on('lobby', function (d) {
     var players = (d && d.players) || [], list = $('players'), sc = {};
     list.textContent = '';
-    roster = {};
-    players.forEach(function (p) {
+    roster = {}; teamOf = {};
+    mode = (d && d.mode) || 'classica';
+    players.forEach(function (p, i) {
       roster[p.id] = p; sc[p.id] = p.score;
+      teamOf[p.id] = i % 2 ? 'B' : 'A';
       var li = document.createElement('li'), dot = document.createElement('i');
       dot.style.background = p.color;
       li.appendChild(dot);
@@ -138,7 +152,17 @@
       list.appendChild(li);
     });
     setScores(sc);
+    modeHud();
   });
+
+  // Franja de dalt segons el mode: equip (A/B) i objectiu de punts del rei
+  function modeHud() {
+    var t = mode === 'equips' && teamOf[me.id];
+    E.team.hidden = !t;
+    E.team.textContent = t ? 'EQUIP ' + t : '';
+    E.goal.textContent = mode === 'rei' ? '/30' : '';
+  }
+  var MODE_SIGN = { caos: 'CAOS', rei: "Rei del cel: queda't a la zona", equips: '' };
 
   // ---- Estat del joc ----
   var prev = null, cur = null, curAt = 0, gap = 33; // dos últims state per interpolar
@@ -150,7 +174,11 @@
     var view = d.s !== 'lobby' ? 'game' : 'wait'; // qui espera també veu la cabina (amb rètol)
     if ($(view).hidden) show(view);
     if (d.s === 'lobby') $('waitMsg').textContent = 'Espera que comenci la partida';
-    if (d.s === 'countdown' && lastS !== 'countdown') { cdStart = Date.now(); banner = ''; }
+    if (d.s === 'countdown' && lastS !== 'countdown') {
+      cdStart = Date.now(); banner = '';
+      var sign = mode === 'equips' && teamOf[me.id] ? 'Equip ' + teamOf[me.id] : MODE_SIGN[mode];
+      if (sign) toast(sign);
+    }
     lastS = d.s;
     setScores(d.sc);
     var now = Date.now();
@@ -174,7 +202,14 @@
   function onEvent(ev) {
     if (!ev || !me.joined) return;
     var mine = ev.victim === me.id;
-    if (ev.t === 'kill' && mine) { killer = ev.by == null ? null : ev.by; vibrate([200, 100, 200]); }
+    // Sons
+    if (ev.t === 'hit' && (mine || ev.by === me.id)) S.hit();
+    else if (ev.t === 'kill' || ev.t === 'crash') S.boom(mine || ev.by === me.id ? 1 : 0.3);
+    else if (ev.t === 'burn' && mine) S.alarm();
+    else if ((ev.t === 'pickup' || ev.t === 'bridge') && ev.id === me.id) S.pickup();
+    // Avisos i vibració
+    if (ev.t === 'hit' && mine && ev.shield) { toast("L'escut t'ha salvat"); vibrate(60); }
+    else if (ev.t === 'kill' && mine) { killer = ev.by == null ? null : ev.by; vibrate([200, 100, 200]); }
     else if (ev.t === 'crash' && mine) vibrate([200, 100, 200]);
     else if (ev.t === 'hit' && ev.by === me.id && !mine) vibrate(40); // he encertat
     else if (ev.t === 'burn' && mine) { vibrate(150); toast('Crema! Prem EXTINTOR'); }
@@ -185,12 +220,12 @@
   socket.on('round:end', function (d) {
     d = d || {};
     setScores(d.scores);
-    banner = d.winner == null ? 'Empat' : d.winner === me.id ? 'Guanyes la ronda!' : nameOf(d.winner) + ' guanya la ronda';
+    banner = d.team ? "Guanya l'equip " + d.team : d.winner == null ? 'Empat' : d.winner === me.id ? 'Guanyes la ronda!' : nameOf(d.winner) + ' guanya la ronda';
   });
   socket.on('game:end', function (d) {
     d = d || {};
     setScores(d.scores);
-    banner = d.winner == null ? 'Final: empat' : d.winner === me.id ? 'Has guanyat!' : nameOf(d.winner) + ' guanya la partida';
+    banner = d.team ? "Guanya l'equip " + d.team + '!' : d.winner == null ? 'Final: empat' : d.winner === me.id ? 'Has guanyat!' : nameOf(d.winner) + ' guanya la partida';
   });
 
   // ---- Vista 3D ----
@@ -306,6 +341,21 @@
       hide('terra', !(agl < 10 && cur.s === 'playing'));
     } else hide('terra', true);
 
+    // Rei del cel: h = [cx, cy, cz, radi], cilindre de y=40 a y=90 (si no hi és, res)
+    var h = Array.isArray(cur.h) ? cur.h : null, inZone = false;
+    if (flying && h) {
+      var dz = Math.hypot(mine.x - h[0], mine.z - h[2]), lo = h[1] - 25, hi = h[1] + 25;
+      inZone = dz < h[3] && mine.y >= lo && mine.y <= hi;
+      text('zone', inZone ? 'A la zona!' : 'ZONA ' + Math.round(dz) + ' u' + (mine.y < lo ? ' · puja' : mine.y > hi ? ' · baixa' : ''));
+      cls('zone', 'in', inZone);
+    }
+    hide('zone', !(flying && h));
+
+    // Sons continus: trets mentre es dispara i motor (puja amb el turbo)
+    var live = flying && cur.s === 'playing';
+    if (live && C.input.fire && !(f & 16) && Date.now() - lastShotT > 200) { lastShotT = Date.now(); S.shot(); }
+    S.engine(live, !!(f & 4));
+
     if (!world) { if (!msg) text('msg', 'Aquest mòbil no pot mostrar 3D'); return; }
     world.updatePlanes(planes);
     world.updateBullets(bulletsAt(k));
@@ -313,7 +363,17 @@
     if (world.updateStorm) world.updateStorm(cur.z || null); // cilindre de la tempesta
     if (world.updateZone) world.updateZone(cur.h || null); // zona del mode rei
     placeCamera(mine, byId);
-    drawArrows(flying ? planes : []);
+    // Fletxes: enemics (plenes), companys d'equip (contorn) i la zona del rei
+    var targets = [];
+    if (flying) {
+      planes.forEach(function (p) {
+        if (p.id === me.id || !p.alive) return;
+        var mate = mode === 'equips' && teamOf[p.id] && teamOf[p.id] === teamOf[me.id];
+        targets.push({ x: p.x, y: p.y, z: p.z, color: p.color, kind: mate ? 'mate' : '' });
+      });
+      if (h && !inZone) targets.push({ x: h[0], y: h[1], z: h[2], color: '#ffcc33', kind: 'zone' });
+    }
+    drawArrows(targets);
     world.render();
     perf(now || performance.now());
   }
@@ -352,12 +412,11 @@
     cam.updateMatrixWorld(); // per projectar les fletxes amb la càmera d'aquest frame
   }
 
-  // Fletxes a la vora cap als enemics fora de pantalla (només transform i visibility)
-  var pool = [];
-  function drawArrows(planes) {
+  // Fletxes a la vora cap als objectius fora de pantalla (només transform, visibility i classe si canvia)
+  var pool = [], lastShotT = 0;
+  function drawArrows(targets) {
     var W = innerWidth, H = innerHeight, n = 0, M = 34;
-    planes.forEach(function (p) {
-      if (p.id === me.id || !p.alive) return;
+    targets.forEach(function (p) {
       V.set(p.x, p.y, p.z).project(world.camera);
       var x = V.x, y = V.y, behind = V.z > 1;
       if (!behind && Math.abs(x) <= 1 && Math.abs(y) <= 1) return; // es veu: sense fletxa
@@ -368,6 +427,7 @@
       n++;
       el.style.transform = 'translate(' + (W / 2 + Math.cos(a) * r).toFixed(1) + 'px,' + (H / 2 + Math.sin(a) * r).toFixed(1) + 'px) rotate(' + a.toFixed(2) + 'rad)';
       if (el._c !== p.color) { el._c = p.color; el.style.color = p.color; }
+      if (el._k !== p.kind) { el._k = p.kind; el.className = p.kind; }
       if (!el._on) { el._on = true; el.style.visibility = 'visible'; }
     });
     for (var i = n; i < pool.length; i++) if (pool[i]._on) { pool[i]._on = false; pool[i].style.visibility = 'hidden'; }
@@ -385,6 +445,9 @@
     setMe('me', cols[0]);
     [['me', 'Tu'], ['e1', 'Ona'], ['e2', 'Pau']].forEach(function (a, i) { roster[a[0]] = { id: a[0], name: a[1], color: cols[i] }; });
     setScores({ me: 1, e1: 2, e2: 0 });
+    mode = QS.get('mode') || 'classica'; // &mode=equips|rei|caos per provar el HUD dels modes
+    teamOf = { me: 'A', e1: 'B', e2: 'A' };
+    modeHud();
     show('game');
     onMap({ seed: seed, biome: t.biome, size: 400, res: 64, bridges: t.bridges, rings: [] });
 
@@ -422,7 +485,8 @@
         var a = el * 0.35 + i * Math.PI, r = 90 + i * 30;
         rows.push([id, 200 + Math.cos(a) * r, 60 + i * 15, 200 + Math.sin(a) * r, a + Math.PI / 2, 0, 0.5, 1, 0, 2]);
       });
-      onState({ t: Date.now(), s: s, p: rows, b: bullets.map(function (b) { return [b.x, b.y, b.z]; }), r: [], z: el > 4 ? [200, 200, 150] : null, k: [] }); // tempesta de prova
+      onState({ t: Date.now(), s: s, p: rows, b: bullets.map(function (b) { return [b.x, b.y, b.z]; }), r: [], z: el > 4 ? [200, 200, 150] : null, k: [], // tempesta de prova
+        h: mode === 'rei' ? [200, 65, 200, 30] : null });
     }, 1000 / 30);
   }
 })();
