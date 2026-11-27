@@ -16,7 +16,7 @@
   var booms = [];
 
   var world = null;
-  try { world = ACScene.create($('canvas'), { far: 1000, fogNear: 380, fogFar: 950, ash: 700, ashBox: 520, ashSize: 1.8 }); }
+  try { world = ACScene.create($('canvas'), { far: 1000, fogNear: 380, fogFar: 950, ash: 700, ashBox: 520, ashSize: 2.4 }); }
   catch (e) { $('status').textContent = 'Aquest navegador no té WebGL'; $('status').classList.remove('hidden'); }
 
   $('url').textContent = PLAY_URL;

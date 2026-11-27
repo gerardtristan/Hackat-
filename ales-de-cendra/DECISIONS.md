@@ -25,3 +25,5 @@ Decisions del pilot, una línia cadascuna (la més simple quan hi havia dubte).
 - **Brúixola:** N = -z del món (amunt a la vista zenital), E = +x; rumb = yaw + 90°.
 - **Sentits del pitch:** joystick amunt = morro amunt (arcade); giroscopi: allunyar la part de dalt del mòbil = morro avall (com una palanca). Es manté així; si a les proves confon, és una línia a controls.js.
 - **Giroscopi:** calibrar amb el mòbil inclinat (prop de la vertical els angles salten; apuntat com a shortcut a controls.js).
+- **Caiguda dels avions:** la calcula el client (scene.js, des de l'última velocitat, amb gravetat i barrina, màx. 4 s); ignora la posició que envia el servidor per als morts. Ho veuen pantalla i mòbil.
+- **Silenci recordat:** pantalla "ac_muted", mòbil "ales:mut".

@@ -248,18 +248,28 @@
       storm.position.set(z[0], 85, z[1]);
     };
 
-    // Cendra que cau: punts fixos al món que es repeteixen en una caixa al voltant de la càmera
+    // Cendra que cau: punts fixos al món que es repeteixen en una caixa davant de la càmera (opts: ash, ashBox, ashSize)
     var ASH_N = opts.ash || 250, ASH_B = opts.ashBox || 140;
     var ashBase = new Float32Array(ASH_N * 3), ashPos = new Float32Array(ASH_N * 3);
     for (var a = 0; a < ASH_N * 3; a++) ashBase[a] = Math.random() * ASH_B;
     var ashGeo = new THREE.BufferGeometry();
     ashGeo.setAttribute('position', new THREE.BufferAttribute(ashPos, 3));
-    var ash = new THREE.Points(ashGeo, new THREE.PointsMaterial({ color: 0xd8d0c4, size: opts.ashSize || 0.5, transparent: true, opacity: 0.75, depthWrite: false }));
+    var dot = document.createElement('canvas'); // flocs rodons i suaus en lloc de quadrats
+    dot.width = dot.height = 16;
+    var dg = dot.getContext('2d'), grad = dg.createRadialGradient(8, 8, 0, 8, 8, 8);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    dg.fillStyle = grad;
+    dg.fillRect(0, 0, 16, 16);
+    var ash = new THREE.Points(ashGeo, new THREE.PointsMaterial({ color: 0xd8d0c4, size: opts.ashSize || 0.5, map: new THREE.CanvasTexture(dot), transparent: true, opacity: 0.8, depthWrite: false }));
     ash.frustumCulled = false;
     scene.add(ash);
     var wrap = function (v) { return ((v % ASH_B) + ASH_B) % ASH_B; };
+    var ashC = new THREE.Vector3();
     function animAsh(dt) {
-      var c = camera.position, o = [c.x - ASH_B / 2, c.y - ASH_B / 2, c.z - ASH_B / 2];
+      // Caixa centrada una mica davant de la càmera: cap floc darrere ni enganxat a l'objectiu
+      camera.getWorldDirection(ashC);
+      var c = ashC.multiplyScalar(ASH_B * 0.55).add(camera.position), o = [c.x - ASH_B / 2, c.y - ASH_B / 2, c.z - ASH_B / 2];
       for (var i = 0; i < ASH_N * 3; i += 3) {
         ashBase[i] += 2 * dt; ashBase[i + 1] -= 4 * dt; // vent suau i caiguda lenta
         for (var j = 0; j < 3; j++) ashPos[i + j] = o[j] + wrap(ashBase[i + j] - o[j]);
