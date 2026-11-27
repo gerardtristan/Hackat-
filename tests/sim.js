@@ -89,7 +89,7 @@ async function main() {
   await check('lobby amb els 3 jugadors i camps del protocol', async () => {
     await sleep(100);
     assert.strictEqual(lastLobby.players.length, 3);
-    for (const p of lastLobby.players) assert.deepStrictEqual(Object.keys(p).sort(), ['color', 'connected', 'id', 'name', 'score']);
+    for (const p of lastLobby.players) assert.deepStrictEqual(Object.keys(p).sort(), ['color', 'connected', 'id', 'name', 'score', 'team']);
   });
 
   await check('join:error no_room', async () => {
@@ -226,9 +226,9 @@ function unitTests() {
   // Mapa conegut per a les proves de posició: només la vora
   const OPEN = Array.from({ length: 14 }, (_, r) => (r === 0 || r === 13 ? '1'.repeat(24) : '1' + '0'.repeat(22) + '1'));
   // Sala de prova amb n jugadors, ja en "playing"; open = mapa obert conegut en lloc de l'aleatori
-  function unitRoom(n = 2, open = true) {
-    const room = { code: 'UNIT', state: 'lobby', players: [] };
-    for (let i = 0; i < n; i++) room.players.push({ id: `u${i + 1}`, name: `U${i + 1}`, color: '#fff', score: 0, connected: true, waiting: false, input: { turn: 0, move: 0, fire: false } });
+  function unitRoom(n = 2, open = true, mode = 'classica') {
+    const room = { code: 'UNIT', state: 'lobby', players: [], mode, teamScore: { groc: 0, blau: 0 } };
+    for (let i = 0; i < n; i++) room.players.push({ id: `u${i + 1}`, name: `U${i + 1}`, color: '#fff', score: 0, connected: true, waiting: false, team: mode === 'equips' ? (i % 2 ? 'blau' : 'groc') : null, input: { turn: 0, move: 0, fire: false, ext: false } });
     game.start(fakeIo, room);
     game.stop(room); // sense bucle real: avancem a mà
     run(room, 3.1);
@@ -251,11 +251,13 @@ function unitTests() {
   }
 
   unit.push(['generate(): 500 llavors donen mapes vàlids en < 1 s', async () => {
-    const t0 = Date.now();
+    // Temps de CPU del procés (no de rellotge): no falla si altres processos carreguen la màquina
+    const c0 = process.cpuUsage();
     const maps = [];
     for (let s = 1; s <= 500; s++) maps.push(MAP.generate(s));
-    const ms = Date.now() - t0;
-    assert.ok(ms < 1000, `500 mapes han trigat ${ms} ms`);
+    const c = process.cpuUsage(c0);
+    const ms = Math.round((c.user + c.system) / 1000);
+    assert.ok(ms < 1000, `500 mapes han trigat ${ms} ms de CPU`);
     for (const m of maps) {
       const W = m.walls, at = (r, c) => W[r][c];
       const tag = `llavor ${m.seed}`;
@@ -317,8 +319,8 @@ function unitTests() {
     assert.strictEqual(room.game.bullets.filter((b) => b.owner === 'u1').length, 3);
   }]);
 
-  unit.push(['un impacte mata, event hit i round_end amb punt', async () => {
-    const room = unitRoom(2);
+  unit.push(['caos: un impacte mata, event hit i round_end amb punt', async () => {
+    const room = unitRoom(2, true, 'caos');
     place(room, 'u1', 200, 80, 0);
     place(room, 'u2', 320, 80, Math.PI);
     log.length = 0;
@@ -335,8 +337,8 @@ function unitTests() {
     assert.ok(log.some(([ev]) => ev === 'map'), 'cada ronda nova envia map');
   }]);
 
-  unit.push(['la bala pròpia també mata (després de 0,15 s)', async () => {
-    const room = unitRoom(2);
+  unit.push(['caos: la bala pròpia també mata (després de 0,15 s)', async () => {
+    const room = unitRoom(2, true, 'caos');
     place(room, 'u1', 300, 200, -Math.PI / 2); // dispara amunt, rebota i torna
     place(room, 'u2', 860, 460, 0);
     room.players[0].input.fire = true;
@@ -344,8 +346,8 @@ function unitTests() {
     assert.strictEqual(tank(room, 'u1').alive, false);
   }]);
 
-  unit.push(['game_over a 5 punts', async () => {
-    const room = unitRoom(2);
+  unit.push(['caos: game_over a 5 punts', async () => {
+    const room = unitRoom(2, true, 'caos');
     room.players[0].score = 4;
     place(room, 'u1', 200, 80, 0);
     place(room, 'u2', 320, 80, Math.PI);
@@ -364,6 +366,211 @@ function unitTests() {
     run(room, 3.1); // round_end -> ronda nova sense prou jugadors
     assert.strictEqual(room.state, 'lobby');
     assert.ok(log.some(([ev, d]) => ev === 'state' && d.s === 'lobby'), 'falta state amb s:"lobby"');
+  }]);
+
+  // --- Foc i extintor (Clàssica) ---
+  const evs = (type) => log.filter(([ev, d]) => ev === 'event' && d.type === type).map(([, d]) => d);
+  const tap = (room, id, key) => { const p = room.players.find((q) => q.id === id); p.input[key] = true; run(room, DT); p.input[key] = false; run(room, DT); };
+  // A (u1) dispara a B (u2) a 120 px en línia recta
+  function duel(mode = 'classica', n = 2) {
+    const room = unitRoom(n, true, mode);
+    place(room, 'u1', 200, 80, 0);
+    place(room, 'u2', 320, 80, Math.PI);
+    for (let i = 3; i <= n; i++) place(room, `u${i}`, 860, 460 - (i - 3) * 60, 0);
+    log.length = 0;
+    return room;
+  }
+
+  unit.push(['foc: el primer impacte encén el tanc (no el mata)', async () => {
+    const room = duel();
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    const b = tank(room, 'u2');
+    assert.ok(b.alive, 'el primer impacte no ha de matar');
+    assert.ok(b.burn > 0, 'el tanc hauria de cremar');
+    assert.ok(evs('burn').some((d) => d.victim === 'u2' && d.by === 'u1'), 'falta event burn');
+  }]);
+
+  unit.push(['foc: sense extintor explota als 5 s (kill per foc)', async () => {
+    const room = duel();
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    assert.ok(tank(room, 'u2').alive);
+    run(room, 5);
+    assert.strictEqual(tank(room, 'u2').alive, false);
+    assert.ok(evs('kill').some((d) => d.victim === 'u2' && d.by === 'u1' && d.causa === 'foc'), 'falta kill per foc');
+  }]);
+
+  unit.push(['extintor: 2,5 s quiet reparant i després sencer', async () => {
+    const room = duel();
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    const b = tank(room, 'u2');
+    const ext0 = b.ext;
+    assert.strictEqual(ext0, 2, 'cada ronda comença amb 2 càrregues');
+    tap(room, 'u2', 'ext');
+    assert.ok(b.rep > 0, 'hauria de començar a reparar');
+    assert.strictEqual(b.ext, ext0 - 1);
+    const p = room.players[1];
+    p.input = { turn: 1, move: 1, fire: false, ext: false };
+    const [x, y, a] = [b.x, b.y, b.angle];
+    run(room, 2.3);
+    assert.ok(b.x === x && b.y === y && b.angle === a, 'mentre repara no es pot moure ni girar');
+    run(room, 0.4);
+    assert.ok(b.alive && b.burn === 0 && b.rep === 0, 'després de reparar ha d\'estar sencer');
+    assert.ok(evs('extinguished').some((d) => d.id === 'u2'), 'falta event extinguished');
+    run(room, 0.3);
+    assert.ok(b.x !== x || b.y !== y, 'després de reparar es pot tornar a moure');
+  }]);
+
+  unit.push(['extintor: un impacte mentre repara = mort', async () => {
+    const room = duel();
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    tap(room, 'u2', 'ext');
+    assert.ok(tank(room, 'u2').rep > 0);
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    assert.strictEqual(tank(room, 'u2').alive, false);
+  }]);
+
+  unit.push(['extintor: les càrregues s\'acaben a 2', async () => {
+    const room = duel();
+    const b = tank(room, 'u2');
+    for (let i = 0; i < 2; i++) {
+      Object.assign(b, { burn: 5, burnBy: 'u1' });
+      tap(room, 'u2', 'ext');
+      assert.ok(b.rep > 0, `la càrrega ${i + 1} hauria de funcionar`);
+      run(room, 2.7);
+      assert.strictEqual(b.burn, 0);
+    }
+    assert.strictEqual(b.ext, 0);
+    Object.assign(b, { burn: 5, burnBy: 'u1' });
+    tap(room, 'u2', 'ext');
+    assert.strictEqual(b.rep, 0, 'sense càrregues no es pot reparar');
+  }]);
+
+  // --- Power-ups ---
+  const pickup = (room, id, tipus) => { const t = tank(room, id); room.game.powerups.push({ tipus, x: t.x, y: t.y }); run(room, DT * 2); };
+
+  unit.push(['power-up escut: absorbeix un impacte', async () => {
+    const room = duel();
+    pickup(room, 'u2', 'escut');
+    assert.ok(tank(room, 'u2').shield > 0, 'hauria de tenir escut');
+    assert.ok(evs('pickup').some((d) => d.id === 'u2' && d.tipus === 'escut'), 'falta event pickup');
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    const b = tank(room, 'u2');
+    assert.ok(b.alive && b.burn === 0, "l'escut hauria d'absorbir l'impacte");
+    assert.ok(!(b.shield > 0), "l'escut s'ha de gastar");
+  }]);
+
+  unit.push(['power-up turbo: +50% de velocitat', async () => {
+    const dist = (turbo) => {
+      const room = unitRoom(2);
+      place(room, 'u1', 100, 280, 0);
+      place(room, 'u2', 860, 100, 0);
+      if (turbo) pickup(room, 'u1', 'turbo');
+      const t = tank(room, 'u1'), x0 = t.x;
+      room.players[0].input.move = 1;
+      run(room, 1);
+      return t.x - x0;
+    };
+    const ratio = dist(true) / dist(false);
+    assert.ok(ratio > 1.4 && ratio < 1.6, `ràtio de velocitat ${ratio.toFixed(2)}`);
+  }]);
+
+  unit.push(['power-up rebot+: la bala sobreviu al 2n rebot', async () => {
+    const alive = (rebot) => {
+      const room = unitRoom(2);
+      place(room, 'u1', 200, 280, -Math.PI / 2 + 0.4);
+      place(room, 'u2', 860, 460, 0);
+      if (rebot) pickup(room, 'u1', 'rebot');
+      tap(room, 'u1', 'fire');
+      run(room, 3.4);
+      return room.game.bullets.filter((b) => b.owner === 'u1').length;
+    };
+    assert.strictEqual(alive(false), 0, 'sense rebot+ la bala mor al 2n impacte');
+    assert.strictEqual(alive(true), 1, 'amb rebot+ la bala continua');
+  }]);
+
+  unit.push(['power-up triple i extintor', async () => {
+    const room = unitRoom(2);
+    place(room, 'u1', 300, 300, Math.PI / 2);
+    place(room, 'u2', 860, 100, 0);
+    pickup(room, 'u1', 'triple');
+    tap(room, 'u1', 'fire');
+    assert.strictEqual(room.game.bullets.filter((b) => b.owner === 'u1').length, 3, 'el tret triple fa 3 bales');
+    const e0 = tank(room, 'u1').ext;
+    pickup(room, 'u1', 'extintor');
+    assert.strictEqual(tank(room, 'u1').ext, e0 + 1);
+  }]);
+
+  unit.push(['tempesta: als 60 s encén els de fora', async () => {
+    const room = unitRoom(2);
+    room.game.time = 59.9;
+    log.length = 0;
+    let burned = false;
+    for (let i = 0; i < 40 * 30 && !burned; i++) {
+      game.step(fakeIo, room, DT);
+      burned = evs('burn').some((d) => d.by === null);
+      // Ningú no ha de morir abans d'hora: si cremen, reparem a mà perquè la ronda continuï
+      room.game.tanks.forEach((t) => { if (t.burn > 0 && !burned) t.burn = 0; });
+    }
+    assert.ok(room.game.storm, 'hauria d\'haver-hi tempesta');
+    assert.ok(burned, 'la tempesta hauria d\'encendre algú de fora');
+  }]);
+
+  unit.push(['equips: sense foc amic i guanya l\'equip', async () => {
+    const room = duel('equips', 3); // u1 groc, u2 blau, u3 groc
+    place(room, 'u3', 320, 80, Math.PI); // company de u1 a la línia de tir
+    place(room, 'u2', 860, 460, 0);
+    tap(room, 'u1', 'fire');
+    run(room, 0.6);
+    const c = tank(room, 'u3');
+    assert.ok(c.alive && c.burn === 0, 'una bala no fa mal a un company');
+    tank(room, 'u2').alive = false; // només queda l'equip groc
+    run(room, DT * 2);
+    const end = evs('round_end').pop();
+    assert.ok(end && end.team === 'groc', 'hauria de guanyar l\'equip groc');
+    assert.strictEqual(room.teamScore.groc, 1);
+    assert.ok(room.players[0].score === 1 && room.players[2].score === 1, 'cada membre suma 1');
+  }]);
+
+  unit.push(['rei: punts sol a la zona i reaparició als 3 s', async () => {
+    const room = unitRoom(2, true, 'rei');
+    room.game.time = 0;
+    const z = room.game.zone;
+    assert.ok(z && z.r === 70, 'hauria d\'haver-hi una zona de radi 70');
+    room.game.zone = { ...z, x: 480, y: 280 };
+    place(room, 'u1', 480, 280, 0);
+    place(room, 'u2', 860, 460, 0);
+    run(room, 2.2);
+    assert.ok((room.game.sc.u1 || 0) >= 1, 'sol a la zona hauria de sumar');
+    const s = room.game.sc.u1;
+    place(room, 'u2', 500, 290, 0);
+    run(room, 2.2);
+    assert.strictEqual(room.game.sc.u1, s, 'amb dos a la zona ningú suma');
+    Object.assign(tank(room, 'u2'), { burn: 0.05, burnBy: 'u1' });
+    run(room, 0.3);
+    assert.strictEqual(tank(room, 'u2').alive, false);
+    run(room, 3.2);
+    assert.strictEqual(tank(room, 'u2').alive, true, 'hauria de reaparèixer');
+  }]);
+
+  unit.push(['caos: bales a 320 px/s, 4 rebots i màxim 5', async () => {
+    const modes = require('../server/modes');
+    assert.strictEqual(modes.caos.bounces, 4);
+    assert.strictEqual(modes.caos.bulletSpeed, 320);
+    assert.strictEqual(modes.caos.maxBullets, 5);
+    const room = unitRoom(2, true, 'caos');
+    place(room, 'u1', 200, 280, -Math.PI / 2 + 0.4);
+    place(room, 'u2', 860, 460, 0);
+    tap(room, 'u1', 'fire');
+    run(room, 2.8); // ja ha rebotat 2 cops
+    assert.strictEqual(room.game.bullets.length, 1, 'en caos la bala sobreviu a més d\'1 rebot');
+    for (let i = 0; i < 7; i++) tap(room, 'u1', 'fire');
+    assert.strictEqual(room.game.bullets.filter((b) => b.owner === 'u1').length, 5);
   }]);
 
   unit.push(['desconnexió en plena ronda mata el tanc', async () => {

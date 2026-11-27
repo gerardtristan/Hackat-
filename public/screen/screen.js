@@ -17,6 +17,11 @@
   var biomeUntil = 0;      // fins quan es veu el nom del bioma
   // Capa estàtica per map: terra (+ taques de cremat) + parets + vinyeta, pintada un cop
   var ground = null, walls = null, layer = document.createElement('canvas');
+  var mode = 'classica';   // mode actual (ve del lobby)
+  var teams = null;        // punts per equip (Equips)
+  var liveSc = null, scKey = ''; // punts en temps real (Rei)
+  var kills = {}, firstKill = {}, killSeq = 0; // baixes de la ronda, per a "Millor jugada"
+  var TEAM = { groc: '#ffcc33', blau: '#4aa3ff' }, TEAM_NAME = { groc: 'Groc', blau: 'Blau' };
 
   $('url').textContent = location.origin + '/play';
 
@@ -43,12 +48,31 @@
     renderLobby([]);
   });
 
-  socket.on('lobby', function (msg) { renderLobby(msg.players || []); });
+  socket.on('lobby', function (msg) {
+    if (msg.mode) mode = msg.mode;
+    teams = msg.teams || null;
+    paintMode();
+    renderLobby(msg.players || []);
+  });
+
+  // Selector de mode: el triat es marca i s'envia; el lobby confirma el definitiu
+  var modeBtns = document.querySelectorAll('#modes button');
+  function paintMode() {
+    modeBtns.forEach(function (b) {
+      b.classList.toggle('on', b.dataset.mode === mode);
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    });
+  }
+  modeBtns.forEach(function (b) {
+    b.onclick = function () { audio(); mode = b.dataset.mode; paintMode(); renderLobby(players); socket.emit('mode:set', { mode: mode }); };
+  });
+  paintMode();
 
   // Fila de jugador: color, nom i punts (gris si desconnectat)
   function playerRow(p, ptsText) {
     var li = document.createElement('li');
     if (!p.connected) li.className = 'off';
+    if (mode === 'equips' && TEAM[p.team]) li.style.boxShadow = 'inset 6px 0 0 ' + TEAM[p.team]; // franja de l'equip
     var sw = document.createElement('span');
     sw.className = 'sw';
     sw.style.background = p.color;
@@ -76,15 +100,29 @@
     var on = list.filter(function (p) { return p.connected; }).length;
     $('start').disabled = on < 2;
     $('hint').textContent = on < 2 ? 'Calen 2 jugadors connectats' : 'Tot a punt. Prem Començar';
-    // Marcador lateral ordenat per punts
+    renderScore();
+  }
+
+  // Marcador lateral ordenat per punts; en Equips, punts d'equip i jugadors agrupats; en Rei, punts en viu
+  function renderScore() {
     var sc = $('score');
     sc.innerHTML = '';
-    list.slice().sort(function (a, b) { return b.score - a.score; })
-      .forEach(function (p) { sc.appendChild(playerRow(p, p.score)); });
+    var pts = function (p) { return mode === 'rei' && liveSc ? (liveSc[p.id] || 0) : p.score; };
+    var list = players.slice().sort(function (a, b) { return pts(b) - pts(a); });
+    var add = function (p) { sc.appendChild(playerRow(p, pts(p))); };
+    if (mode !== 'equips') return list.forEach(add);
+    ['groc', 'blau'].forEach(function (t) {
+      var h = playerRow({ name: 'Equip ' + TEAM_NAME[t], color: TEAM[t], connected: true }, teams ? teams[t] || 0 : 0);
+      h.className = 'team';
+      h.style.color = TEAM[t];
+      sc.appendChild(h);
+      list.filter(function (p) { return p.team === t; }).forEach(add);
+    });
+    list.filter(function (p) { return !TEAM[p.team]; }).forEach(add);
   }
 
   // Els clics són gestos d'usuari: hi creem/reprenem l'AudioContext
-  $('start').onclick = function () { audio(); socket.emit('game:start', {}); };
+  $('start').onclick = function () { audio(); socket.emit('game:start', { mode: mode }); };
   $('restart').onclick = function () { audio(); socket.emit('game:restart', {}); };
 
   function showLobby() {
@@ -99,6 +137,7 @@
     prev = cur = null; // ronda nova: no interpolem des de les posicions velles
     buildLayer();
     resetFx();
+    kills = {}; firstKill = {}; killSeq = 0; // ronda nova
     var B = window.BIOMES || {};
     $('biome').textContent = (B[m.biome] || B.bosc || { nomCatala: '' }).nomCatala;
     biomeUntil = performance.now() + 2200;
@@ -114,6 +153,7 @@
     if (st.s === 'playing' && cur && cur.s === 'countdown') tone(880, 0.25, 'square', 0.12);
     if (st.s === 'playing' && cur && st.b.length > cur.b.length) shot();
     if (map) stateFx(st, cur);
+    if (st.sc && JSON.stringify(st.sc) !== scKey) { scKey = JSON.stringify(st.sc); liveSc = st.sc; renderScore(); }
     prev = cur;
     cur = st;
     if (st.s === 'lobby') showLobby(); // la sala ha tornat a lobby
@@ -121,22 +161,61 @@
 
   socket.on('event', function (ev) {
     if (ev.type === 'hit') onHit(ev);
+    else if (ev.type === 'kill') onKill(ev);
+    else if (ev.type === 'burn') { igniteSnd(); var q = tankOf(ev.victim); if (q) burst(q[1], q[2], 14, 90, 0.5, 3, -4, 0.9, FIRE); }
+    else if (ev.type === 'extinguished') { extinguishSnd(); var e = tankOf(ev.id); if (e) burst(e[1], e[2], 16, 70, 0.9, 4, 10, 0.93, ['rgba(235,240,245,0.7)', 'rgba(200,210,220,0.5)']); }
+    else if (ev.type === 'pickup') { pickupSnd(); var k = tankOf(ev.id); if (k) burst(k[1], k[2], 14, 120, 0.5, 2.2, -3, 0.88, [KC[ev.tipus] || '#fff', '#fff']); }
     else if (ev.type === 'round_end') {
-      roundMsg = { text: ev.winner == null ? 'Empat' : nameOf(ev.winner) + ' guanya la ronda', until: performance.now() + 3000 };
+      var text = ev.team ? 'Equip ' + (TEAM_NAME[ev.team] || ev.team) + ' guanya la ronda' : ev.winner == null ? 'Empat' : nameOf(ev.winner) + ' guanya la ronda';
+      roundMsg = { text: text, sub: bestPlay(), until: performance.now() + 3000 };
       fanfare([523, 659, 784]);
     } else if (ev.type === 'game_over') {
       fanfare([523, 659, 784, 1047, 784, 1047]);
-      var p = byId(ev.winner);
-      $('winner').textContent = p ? p.name : 'Empat';
-      $('winner').style.color = p ? p.color : '#ffcc33';
+      var p = byId(ev.winner), w = $('winner');
+      $('flabel').textContent = ev.team ? '' : 'Guanya la partida';
+      w.textContent = ev.team ? "Guanya l'Equip " + (TEAM_NAME[ev.team] || ev.team) : p ? p.name : 'Empat';
+      w.style.color = ev.team ? TEAM[ev.team] || '#ffcc33' : p ? p.color : '#ffcc33';
+      w.style.fontSize = ev.team ? '96px' : '';
+      $('best').textContent = mode === 'rei' ? '' : bestPlay();
       $('final').classList.remove('hidden');
     }
   });
 
+  function tankOf(id) { return cur && cur.p.find(function (q) { return q[0] === id; }); }
+
+  // Registre de baixes (els noms van per textContent: vénen de l'usuari)
+  function onKill(ev) {
+    var feed = $('feed'), li = document.createElement('li');
+    var who = function (id) {
+      var s = document.createElement('span');
+      s.className = 'who'; s.textContent = nameOf(id); s.style.color = colorOf(id, 0);
+      return s;
+    };
+    var other = ev.by != null && ev.by !== ev.victim;
+    if (ev.causa === 'foc') li.append(who(ev.victim), " s'ha cremat");
+    else if (ev.causa === 'tempesta') li.append(who(ev.victim), ' ha caigut a la tempesta');
+    else if (other) li.append(who(ev.by), ' ha destruït ', who(ev.victim));
+    else li.append(who(ev.victim), " s'ha destruït");
+    feed.appendChild(li);
+    while (feed.children.length > 5) feed.removeChild(feed.firstChild);
+    if (other) {
+      kills[ev.by] = (kills[ev.by] || 0) + 1;
+      if (!(ev.by in firstKill)) firstKill[ev.by] = killSeq++;
+    }
+  }
+  // Més baixes a la ronda; si empaten, qui ha fet la primera
+  function bestPlay() {
+    var best = null;
+    for (var id in kills) {
+      if (best === null || kills[id] > kills[best] || (kills[id] === kills[best] && firstKill[id] < firstKill[best])) best = id;
+    }
+    return best === null ? '' : 'Millor jugada: ' + nameOf(best) + ' (' + kills[best] + (kills[best] === 1 ? ' baixa)' : ' baixes)');
+  }
+
   // Esclat a l'última posició coneguda del tanc mort (by pot ser null)
   function onHit(ev) {
     boom();
-    var q = cur && cur.p.find(function (q) { return q[0] === ev.victim; });
+    var q = tankOf(ev.victim);
     if (q) {
       booms.push({ x: q[1], y: q[2], at: performance.now() });
       explode(q[1], q[2], colorOf(q[0], 0));
@@ -204,7 +283,7 @@
   }
 
   // Partícules: piscina fixa (sense allocations per frame)
-  var FX_N = 320, fx = [];
+  var FX_N = 600, fx = [];
   for (var fi = 0; fi < FX_N; fi++) fx.push({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 1, grow: 0, drag: 1, color: '#fff' });
   var fxNext = 0;
   function spawn(x, y, vx, vy, life, size, grow, drag, color) {
@@ -366,7 +445,7 @@
   }
 
   // Tanc detallat (cap en un cercle de radi ~14): ombra, erugues animades, cos, torreta i canó
-  function drawTankHD(x, y, a, color, alive, dist) {
+  function drawTankHD(x, y, a, color, alive, dist, team) {
     ctx.save();
     ctx.translate(x + 3, y + 4);
     ctx.rotate(a);
@@ -393,6 +472,7 @@
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.fillRect(-9, 3, 18, 4);
     ctx.strokeRect(-9, -7, 18, 14);
+    if (team && alive) { ctx.fillStyle = team; ctx.fillRect(-9, -7, 5, 14); ctx.strokeRect(-9, -7, 5, 14); } // franja de l'equip (darrere)
     // canó
     ctx.fillStyle = alive ? '#2b2e33' : '#2a2a2a';
     ctx.fillRect(2, -2, 17, 4);
@@ -403,6 +483,179 @@
     ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.3)';
     ctx.beginPath(); ctx.arc(-1.5, -1.5, 2.5, 0, Math.PI * 2); ctx.fill();
+    if (team && alive) { ctx.strokeStyle = team; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
+  }
+
+  // --- Estats del tanc (flags: 1 crema, 2 reparant, 4 escut, 8 turbo, 16 rebot+, 32 triple) ---
+  var FIRE = ['#ffe08a', '#ffb030', '#ff6a1a', '#e6402a'];
+  // Sota el tanc: ratlles de turbo cap enrere
+  function drawUnder(x, y, a, f, now) {
+    if (!(f & 8)) return;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.strokeStyle = '#a8e6ff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    for (var i = -1; i <= 1; i++) {
+      var ph = (now / 220 + i * 0.37 + 1) % 1;
+      ctx.globalAlpha = 0.8 * (1 - ph);
+      ctx.beginPath(); ctx.moveTo(-13 - ph * 10, i * 7); ctx.lineTo(-24 - ph * 22, i * 7); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  // Sobre el tanc: foc i fum, anella de reparació, escut i petites insígnies
+  function drawOver(x, y, f, e, now) {
+    var TAU = Math.PI * 2;
+    if (f & 1) {
+      // foc parat mentre repara: només fum
+      if (!(f & 2)) {
+        var gl = ctx.createRadialGradient(x, y, 2, x, y, 26);
+        gl.addColorStop(0, 'rgba(255,150,40,' + (0.35 + Math.random() * 0.15) + ')');
+        gl.addColorStop(1, 'rgba(255,90,20,0)');
+        ctx.fillStyle = gl;
+        ctx.beginPath(); ctx.arc(x, y, 26, 0, TAU); ctx.fill();
+        for (var n = 0; n < 2; n++) spawn(x + (Math.random() - 0.5) * 16, y + (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 20, -35 - Math.random() * 35, 0.45, 3.5, -5, 0.96, FIRE[(Math.random() * 4) | 0]);
+      }
+      if (Math.random() < 0.5) spawn(x + (Math.random() - 0.5) * 8, y - 6, (Math.random() - 0.5) * 12, -25, 1.3, 4, 11, 0.98, 'rgba(45,43,41,0.55)');
+      if (e && e[0] > 0) arcRing(x, y, 19, Math.min(1, e[0] / 5), '#ff7a2a'); // temps de foc que queda
+    }
+    if (f & 2) {
+      arcRing(x, y, 22, e ? Math.max(0, Math.min(1, e[1])) : 0, '#5be37a');
+      wrench(x + 17, y - 17);
+    }
+    if (f & 4) {
+      var r = 22 + Math.sin(now / 250) * 1.2, bg = ctx.createRadialGradient(x - 6, y - 6, 2, x, y, r);
+      bg.addColorStop(0, 'rgba(200,240,255,0.10)');
+      bg.addColorStop(0.75, 'rgba(110,200,255,0.18)');
+      bg.addColorStop(1, 'rgba(140,215,255,0.45)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(180,230,255,0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r - 4, Math.PI * 1.1, Math.PI * 1.4); ctx.stroke();
+    }
+    var bx = x - ((f & 16 ? 1 : 0) + (f & 32 ? 1 : 0) - 1) * 8;
+    if (f & 16) { badge('rebot', bx, y + 24); bx += 16; }
+    if (f & 32) badge('triple', bx, y + 24);
+  }
+  // Anella de progrés k (0..1) amb fons fosc
+  function arcRing(x, y, r, k, color) {
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+  // Clau anglesa sobre un disc fosc
+  function wrench(x, y) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(20,22,26,0.85)';
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = '#e9e6dc'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(0, 6); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, -3.5, 3, Math.PI * 0.7, Math.PI * 2.3); ctx.stroke(); // boca oberta amunt
+    ctx.restore();
+    ctx.lineCap = 'butt';
+  }
+  function badge(t, x, y) {
+    ctx.fillStyle = 'rgba(20,22,26,0.85)';
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.translate(x, y); ctx.scale(0.6, 0.6); icon(t); ctx.restore();
+  }
+
+  // --- Power-ups: icones de canvas (radi ~10 a escala 1) ---
+  var KC = { escut: '#6fd3ff', turbo: '#ffd23a', rebot: '#7be07b', triple: '#ff8a8a', extintor: '#ff5a3a' };
+  function icon(t) {
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#111317'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = KC[t] || '#cfcfcf';
+    ctx.beginPath();
+    if (t === 'escut') {
+      ctx.moveTo(0, -8); ctx.lineTo(7, -5); ctx.lineTo(6, 2); ctx.quadraticCurveTo(4, 6, 0, 9);
+      ctx.quadraticCurveTo(-4, 6, -6, 2); ctx.lineTo(-7, -5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (t === 'turbo') {
+      ctx.moveTo(2, -9); ctx.lineTo(-5, 1); ctx.lineTo(0, 1); ctx.lineTo(-2, 9); ctx.lineTo(5, -2); ctx.lineTo(0, -2);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (t === 'rebot') {
+      ctx.strokeStyle = KC.rebot; ctx.lineWidth = 2.5;
+      ctx.moveTo(-8, -3); ctx.lineTo(-3, 5); ctx.lineTo(2, -5); ctx.lineTo(7, 3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(3, 3); ctx.lineTo(7, 3); ctx.lineTo(7.5, -1); ctx.stroke();
+    } else if (t === 'triple') {
+      ctx.strokeStyle = KC.triple; ctx.lineWidth = 2;
+      [-0.5, 0, 0.5].forEach(function (a) {
+        var ex = Math.sin(a) * 9, ey = 6 - Math.cos(a) * 13;
+        ctx.moveTo(0, 6); ctx.lineTo(ex, ey);
+      });
+      ctx.stroke();
+      [-0.5, 0, 0.5].forEach(function (a) {
+        ctx.beginPath(); ctx.arc(Math.sin(a) * 9, 6 - Math.cos(a) * 13, 2.5, 0, Math.PI * 2); ctx.fill();
+      });
+    } else if (t === 'extintor') {
+      ctx.rect(-4, -4, 8, 13); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e9e6dc'; ctx.fillRect(-4, 0, 8, 3);
+      ctx.fillStyle = '#9aa0a8'; ctx.fillRect(-2, -8, 4, 4);
+      ctx.strokeStyle = '#e9e6dc'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(2, -7); ctx.quadraticCurveTo(7, -8, 7, -3); ctx.stroke();
+    } else {
+      ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill(); // tipus desconegut: taca genèrica
+    }
+    ctx.lineCap = 'butt';
+  }
+  function drawPowerups(now) {
+    (cur.k || []).forEach(function (k) {
+      var x = k[1], y = k[2], bob = Math.sin(now / 350 + x * 0.05) * 2.5, pulse = 0.5 + 0.5 * Math.sin(now / 250 + y);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(x, y + 12, 10 - bob, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+      y += bob - 3;
+      ctx.globalAlpha = 0.25 + 0.35 * pulse;
+      ctx.strokeStyle = KC[k[0]] || '#fff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, 15 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(20,22,26,0.88)';
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 2; ctx.stroke();
+      ctx.save(); ctx.translate(x, y); icon(k[0]); ctx.restore();
+    });
+  }
+
+  // --- Zona: turó (Rei) o tempesta (Clàssica/Equips) ---
+  function drawHill(now) {
+    var z = cur.z;
+    if (!z || mode !== 'rei') return;
+    ctx.fillStyle = 'rgba(255,204,51,' + (0.13 + 0.05 * Math.sin(now / 300)) + ')';
+    ctx.beginPath(); ctx.arc(z[0], z[1], z[2], 0, Math.PI * 2); ctx.fill();
+    ctx.setLineDash([12, 8]); ctx.lineDashOffset = -now / 40;
+    ctx.strokeStyle = '#ffcc33'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // Fora del cercle: enfosquit i ratlles de tempesta (piscina petita, un sol stroke)
+  var storm = [];
+  for (var si = 0; si < 90; si++) storm.push({ x: Math.random() * 960, y: Math.random() * 560, v: 200 + Math.random() * 160 });
+  function drawStorm(dt, now) {
+    var z = cur.z;
+    if (!z || mode === 'rei') return;
+    var W = map.w * map.tile, H = map.h * map.tile;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); // tot retallat al mapa (el cercle pot sortir-ne)
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(z[0], z[1], z[2], 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(38,18,60,0.5)';
+    ctx.fill('evenodd');
+    ctx.clip('evenodd');
+    ctx.strokeStyle = 'rgba(205,185,255,0.35)'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    storm.forEach(function (p) {
+      p.x += p.v * dt; p.y += p.v * 0.35 * dt;
+      if (p.x > W + 20) p.x -= W + 40;
+      if (p.y > H + 20) p.y -= H + 40;
+      ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 18, p.y - 6);
+    });
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(190,130,255,' + (0.6 + 0.3 * Math.sin(now / 200)) + ')'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(z[0], z[1], z[2], 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
 
@@ -462,6 +715,24 @@
     src.connect(f).connect(g).connect(ac.destination);
     src.start();
   }
+  // Soroll filtrat amb escombrada de freqüència (encendre's i apagar)
+  function noise(dur, type, f0, f1, vol) {
+    if (!canPlay()) return;
+    var len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    var src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
+    src.buffer = buf;
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(ac.destination);
+    src.start();
+  }
+  function igniteSnd() { noise(0.45, 'bandpass', 300, 2600, 0.35); tone(150, 0.3, 'sawtooth', 0.04); }
+  function extinguishSnd() { noise(0.6, 'highpass', 5000, 1200, 0.18); }
+  function pickupSnd() { tone(660, 0.08, 'square', 0.06); tone(990, 0.08, 'square', 0.06, 0.07); tone(1320, 0.14, 'triangle', 0.08, 0.14); }
   function fanfare(notes) {
     notes.forEach(function (n, i) { tone(n, 0.22, 'triangle', 0.12, i * 0.14); });
   }
@@ -524,6 +795,8 @@
     var dt = Math.min(0.05, (now - (lastFrame || now)) / 1000);
     lastFrame = now;
     drawTracks(now);
+    drawHill(now);
+    drawPowerups(now);
 
     // Interpolació per temps d'arribada: anem un interval enrere, de prev a cur
     var k = 1;
@@ -538,8 +811,11 @@
       var x = o[1] + (q[1] - o[1]) * k, y = o[2] + (q[2] - o[2]) * k;
       var a = lerpAngle(o[3], q[3], k);
       var alive = q[4] === true || q[4] === 1;
-      var p = byId(q[0]);
-      drawTankHD(x, y, a, colorOf(q[0], i), alive, odo[q[0]] || 0);
+      var p = byId(q[0]), f = alive ? q[5] | 0 : 0;
+      drawUnder(x, y, a, f, now);
+      drawTankHD(x, y, a, colorOf(q[0], i), alive, odo[q[0]] || 0, mode === 'equips' && p && TEAM[p.team]);
+      if (f) drawOver(x, y, f, cur.fx && cur.fx[q[0]], now);
+      ctx.font = '600 12px Inter, sans-serif'; ctx.textAlign = 'center';
       if (!alive && Math.random() < 0.12) spawn(x, y, 0, -15, 1.4, 3, 8, 0.98, 'rgba(70,68,65,0.5)'); // carcassa que fumeja
       if (p) {
         // contorn fosc: el nom es llegeix fins i tot sobre la neu
@@ -557,6 +833,7 @@
       drawBulletHD(ob[i][0] + (b[0] - ob[i][0]) * k, ob[i][1] + (b[1] - ob[i][1]) * k, cur.bv && cur.bv[i]);
     });
     drawFlashes(now);
+    drawStorm(dt, now);
     drawFx(dt);
     drawBooms(now);
     drawAmbient(dt, now);
@@ -566,16 +843,17 @@
 
   // Rètol central: compte enrere local (3 s) o resultat de la ronda
   function updateBanner(now) {
-    var text = '';
+    var text = '', sub = '';
     if (cur && cur.s === 'countdown') {
       var n = Math.max(1, 3 - Math.floor((now - countdownAt) / 1000));
       text = String(n);
       if (n !== lastBeep) { lastBeep = n; tone(440, 0.12, 'square', 0.1); }
     } else {
       lastBeep = 0;
-      if (roundMsg && now < roundMsg.until) text = roundMsg.text;
+      if (roundMsg && now < roundMsg.until) { text = roundMsg.text; sub = roundMsg.sub || ''; }
     }
-    if ($('banner').textContent !== text) $('banner').textContent = text;
+    if ($('bt').textContent !== text) $('bt').textContent = text;
+    if ($('bs').textContent !== sub) $('bs').textContent = sub;
     $('biome').classList.toggle('on', now < biomeUntil);
   }
 
@@ -587,14 +865,22 @@
   function fakeSocket() {
     var h = {};
     var fp = [
-      { id: 'p1', name: 'Anna', color: TK_COLORS.tanks[0], score: 0, connected: true },
-      { id: 'p2', name: 'Biel', color: TK_COLORS.tanks[1], score: 0, connected: true },
-      { id: 'p3', name: 'Carla', color: TK_COLORS.tanks[2], score: 0, connected: true },
-      { id: 'p4', name: 'Dani', color: TK_COLORS.tanks[3], score: 0, connected: false }
+      { id: 'p1', name: 'Anna', color: TK_COLORS.tanks[0], score: 0, connected: true, tm: 'groc' },
+      { id: 'p2', name: 'Biel', color: TK_COLORS.tanks[1], score: 0, connected: true, tm: 'blau' },
+      { id: 'p3', name: 'Carla', color: TK_COLORS.tanks[2], score: 0, connected: true, tm: 'groc' },
+      { id: 'p4', name: 'Dani', color: TK_COLORS.tanks[3], score: 0, connected: false, tm: 'blau' }
     ];
-    var timer = null;
+    var timer = null, roundNo = 0;
+    // &mode=equips|rei|caos
+    var fmode = (location.search.match(/[?&]mode=(\w+)/) || [])[1] || 'classica', fteams = { groc: 0, blau: 0 };
     function fire(name, data) { if (h[name]) h[name](data); }
-    function lobby() { fire('lobby', { players: fp.map(function (p) { return Object.assign({}, p); }) }); }
+    function lobby() {
+      fire('lobby', {
+        mode: fmode,
+        teams: fmode === 'equips' ? Object.assign({}, fteams) : undefined,
+        players: fp.map(function (p) { return Object.assign({}, p, { team: fmode === 'equips' ? p.tm : null }); })
+      });
+    }
 
     // Mapa de cada ronda falsa: /debug/map amb una llavor nova (?biome=X prova llavors fins trobar-lo).
     // Si el backend no hi és: DEMO_MAP amb el bioma demanat o "bosc".
@@ -621,7 +907,11 @@
     }
     function play(m) {
       fire('map', m);
-      var t0 = performance.now(), winner, ended = false, nextHit = 4.5;
+      var t0 = performance.now(), winner, ended = false, nextHit = 4.5, started = false, extra = fmode !== 'caos';
+      var KT = ['escut', 'turbo', 'rebot', 'triple', 'extintor'], r0 = roundNo++;
+      var spot = function (i, dx, dy) { var sp = m.spawns && m.spawns[i]; return sp ? [sp.x, sp.y] : [dx, dy]; };
+      var kp = [spot(4, 200, 280), spot(5, 480, 120), spot(6, 760, 440)], hill = spot(7, 480, 280);
+      var FL = [1, 2, 4 | 8, 16 | 32]; // cremant, reparant, escut+turbo, rebot+ i triple
       winner = Math.random() < 0.2 ? null : fp[Math.floor(Math.random() * fp.length)].id;
       // Tanc i a l'instant tp: òrbita petita al voltant del seu spawn
       function tankAt(i, tp) {
@@ -632,12 +922,12 @@
       }
       timer = setInterval(function () {
         var t = (performance.now() - t0) / 1000;
-        var s = t < 3 ? 'countdown' : t < 9 ? 'playing' : 'round_end';
+        var s = t < 3 ? 'countdown' : (t < 9 || fmode === 'rei') ? 'playing' : 'round_end'; // Rei: sense rondes
         var tp = Math.max(0, t - 3);
         var p = fp.map(function (pl, i) {
           var k = tankAt(i, tp);
           var alive = s !== 'round_end' || pl.id === winner ? 1 : 0;
-          return [pl.id, Math.round(k[0]), Math.round(k[1]), +k[2].toFixed(2), alive];
+          return [pl.id, Math.round(k[0]), Math.round(k[1]), +k[2].toFixed(2), alive, alive && extra ? FL[i] : 0, 2];
         });
         // Bales que reboten d'una vora a l'altra (ona triangular) i trets dels tancs cada 1,2 s
         var tri = function (v, lo, hi) { var r = hi - lo, m = v % (2 * r); return lo + (m < r ? m : 2 * r - m); };
@@ -650,21 +940,42 @@
           var k = tankAt(i, tp - age), d = 20 + 260 * age;
           b.push([Math.round(k[0] + Math.cos(k[2]) * d), Math.round(k[1] + Math.sin(k[2]) * d)]);
         });
-        fire('state', { t: Math.round(t * 1000), p: p, b: b, s: s });
+        var st = { t: Math.round(t * 1000), p: p, b: b, s: s, k: [], z: null };
+        if (extra) {
+          st.fx = { p1: [5 - tp % 5, 0], p2: [3, (tp % 2.5) / 2.5] };
+          st.k = kp.map(function (q, j) { return [KT[(r0 + j) % 5], q[0], q[1]]; });
+        }
+        if (fmode === 'rei') {
+          st.z = [hill[0], hill[1], 70];
+          st.sc = { p1: Math.floor(tp / 2), p2: Math.floor(tp / 3), p3: Math.floor(tp / 5), p4: 0 };
+        } else if (extra && s === 'playing') st.z = [480, 280, Math.max(120, 500 - tp * 45)]; // tempesta tancant-se
+        fire('state', st);
+        if (s === 'playing' && !started) {
+          started = true;
+          fire('event', { type: 'kill', victim: 'p4', by: 'p2', causa: 'bala' });
+          fire('event', { type: 'kill', victim: 'p3', by: 'p1', causa: 'foc' });
+          if (extra) fire('event', { type: 'burn', victim: 'p1', by: 'p2' });
+        }
+        if (extra && s === 'playing' && Math.random() < 0.006) fire('event', { type: 'pickup', id: 'p3', tipus: 'escut' });
         // Hit fals cada ~1,5 s per veure els esclats (by null = desconnectat)
         if (s === 'playing' && t > nextHit) {
           nextHit = t + 1.5;
-          fire('event', { type: 'hit', victim: fp[Math.floor(Math.random() * fp.length)].id, by: Math.random() < 0.3 ? null : 'p1' });
+          var vic = fp[1 + Math.floor(Math.random() * 3)].id, causa = ['bala', 'foc', 'tempesta'][Math.floor(Math.random() * 3)];
+          fire('event', { type: 'hit', victim: vic, by: causa === 'tempesta' ? null : 'p1' });
+          fire('event', { type: 'kill', victim: vic, by: causa === 'tempesta' ? null : 'p1', causa: causa });
         }
         if (s === 'round_end' && !ended) {
           ended = true;
           fire('event', { type: 'hit', victim: fp[0].id, by: fp[1].id });
           var w = fp.find(function (pl) { return pl.id === winner; });
+          var team = fmode === 'equips' ? (Math.random() < 0.5 ? 'groc' : 'blau') : null;
+          if (team) { w = null; fteams[team]++; fp.forEach(function (pl) { if (pl.tm === team) pl.score++; }); }
           if (w) w.score++;
           lobby();
-          fire('event', { type: 'round_end', winner: winner });
+          fire('event', team ? { type: 'round_end', winner: null, team: team } : { type: 'round_end', winner: winner });
           setTimeout(function () {
-            if (w && w.score >= 5) { clearInterval(timer); fire('event', { type: 'game_over', winner: w.id }); }
+            if (team && fteams[team] >= 5) { clearInterval(timer); fire('event', { type: 'game_over', winner: null, team: team }); }
+            else if (w && w.score >= 5) { clearInterval(timer); fire('event', { type: 'game_over', winner: w.id }); }
             else round();
           }, 3000);
         }
@@ -675,14 +986,15 @@
       fire('connect');
       fire('room:created', { code: 'FAKE' });
       lobby();
-      if (want) round(); // ?biome=X: directe a la partida (per fer captures)
+      if (want || /[?&]mode=/.test(location.search)) round(); // ?biome=X o &mode=X: directe a la partida (per fer captures)
     }, 0);
 
     return {
       on: function (name, fn) { h[name] = fn; },
-      emit: function (name) {
-        if (name === 'game:start') round();
-        if (name === 'game:restart') { fp.forEach(function (p) { p.score = 0; }); lobby(); round(); }
+      emit: function (name, data) {
+        if (name === 'mode:set') { fmode = (data && data.mode) || 'classica'; lobby(); }
+        if (name === 'game:start') { fmode = (data && data.mode) || fmode; lobby(); round(); }
+        if (name === 'game:restart') { fp.forEach(function (p) { p.score = 0; }); fteams = { groc: 0, blau: 0 }; lobby(); round(); }
       }
     };
   }

@@ -52,6 +52,37 @@ servidor->sala      event {type:"hit",victim,by} | {type:"round_end",winner} | {
 - public/shared/biomes.js (classic script, globals): `window.BIOMES[nom] = {terra, terra2, paret, paretTop, cel, boira, decorColors:[...], nomCatala}`, `window.makeGroundCanvas(map)` -> canvas 960x560 amb el terra (soroll procedural), `window.makeWallCanvas(map)` -> canvas 960x560 transparent amb les parets i les seves ombres. Sense imatges externes. Funciona amb qualsevol bioma (desconegut -> "bosc").
 - Pantalla: vista zenital realista (capa estàtica pre-renderitzada per mapa, efectes, ambient per bioma). Mòbil: càmera 3D en primera persona amb Three.js r128 (cdnjs, global), amb el periscopi 2D com a reserva si no hi ha WebGL.
 
+## Mecàniques i modes (ampliació compatible del protocol)
+### Protocol afegit
+- pantalla->servidor `mode:set {mode}` (a la sala d'espera, en triar el mode) i `game:start {mode}`. mode: "classica" | "equips" | "rei" | "caos"; invàlid o absent = "classica".
+- `lobby` afegeix `mode` i, a cada jugador, `team` ("groc" | "blau" | null). En Equips afegeix `teams: {groc: punts, blau: punts}`.
+- `input` afegeix `ext: bool` (flanc false->true, com fire).
+- `state.p` = `[id, x, y, angle, alive, flags, ext]`. flags (bits): 1 crema, 2 reparant, 4 escut, 8 turbo, 16 rebot+, 32 triple. ext = càrregues d'extintor que queden.
+- `state.fx` (opcional) = `{id: [burn, rep]}` només per als tancs afectats: burn = segons de foc que queden, rep = progrés de la reparació 0..1.
+- `state.k` = `[[tipus, x, y], ...]` power-ups al mapa; tipus: "escut" | "turbo" | "rebot" | "triple" | "extintor".
+- `state.z` = `[x, y, r]` zona del turó (Rei) o cercle segur de la tempesta, o `null`.
+- `state.sc` = `{id: punts}` en temps real (només mode Rei).
+- `event` nous: `{type:"burn", victim, by}` (by null = tempesta), `{type:"extinguished", id}`, `{type:"pickup", id, tipus}`, `{type:"kill", victim, by, causa:"bala"|"foc"|"tempesta"}`. Quan un tanc MOR es continua enviant també `{type:"hit", victim, by}` (compatibilitat).
+- En Equips: `round_end` i `game_over` porten `{winner: null, team: "groc"|"blau"}`. En Rei no hi ha round_end; `game_over {winner}` en arribar a 30.
+
+### Regles
+- FOC (tots els modes menys Caos): el 1r impacte encén el tanc (burn = 5 s). Si s'acaba el temps, explota (kill causa "foc", by = qui l'ha encès). Un 2n impacte mentre crema o repara = explota a l'instant (causa "bala"). Les bales pròpies també compten. Mentre crema va un 20% més lent.
+- EXTINTOR: 2 càrregues per ronda (màx. 3). Prémer-lo (flanc) mentre crema i amb càrregues: càrrega-1, el tanc repara 2,5 s QUIET (no es mou, no gira, no dispara; el temps de foc s'atura) i en acabar el foc s'apaga (event extinguished). Sense cremar no fa res.
+- POWER-UPS (Clàssica, Equips, Rei): un cada 8 s, màx. 3, en rajola de terra lliure a >= 80 px dels tancs; s'agafen passant-hi per sobre (distància < 26 px). Escut: absorbeix 1 impacte, dura 8 s. Turbo: +50% velocitat 5 s. Rebot+: les 3 bales següents reboten 3 vegades. Tret triple: el tret següent surt en ventall de 3 bales (±15°). Extintor: +1 càrrega.
+- TEMPESTA (Clàssica, Equips): als 60 s de ronda en playing apareix un cercle segur que es tanca en 30 s des de cobrir tot el mapa fins a radi 60 al voltant d'un punt de terra a l'atzar. Fora del cercle el tanc s'encén (burn by null); es combina amb foc i extintor.
+- MODES (server/modes.js, un objecte de configuració per mode; game.js sense ifs per mode):
+  - classica: tot l'anterior; últim viu +1; guanya el primer a 5.
+  - equips: 2 equips (groc, blau) equilibrats en començar (els que entren després van al més petit). Cada tanc conserva el seu color amb una franja de l'equip. Sense foc amic (les bales travessen els companys; la pròpia sí que compta). Quan només queda un equip viu, cada membre +1 i l'equip +1. Guanya el primer equip a 5.
+  - rei: zona circular de radi 70 que canvia de lloc cada 25 s (sobre terra). Un tanc SOL a la zona suma 1 punt cada 2 s. Sense rondes: qui mor reapareix als 3 s en un spawn lliure. Guanya el primer a 30. Power-ups sí, tempesta no.
+  - caos: sense foc (1 impacte mata), bales a 320 px/s amb 4 rebots, màx. 5 bales per tanc, sense power-ups ni tempesta. Guanya el primer a 5.
+- Colors d'equip: groc #ffcc33, blau #4aa3ff.
+
+### Noms interns (els fan servir els tests; respecta'ls)
+- `room.mode`, `player.team`, `room.teamScore = {groc, blau}`.
+- A cada tanc de `room.game.tanks`: `burn` (s que queden, 0 si no crema), `rep` (s de reparació que queden, 0 si no), `burnBy`, `shield` (s), `turbo` (s), `rebot` (bales que queden amb rebot+), `triple` (bool), `ext` (càrregues), `respawn` (s per reaparèixer, Rei).
+- `room.game.time` (s de playing de la ronda), `room.game.powerups = [{tipus, x, y}]`, `room.game.storm = {x, y, r} | null`, `room.game.zone = {x, y, r} | null`, `room.game.sc = {id: punts}` (Rei).
+- `require('./modes')` exporta `{classica, equips, rei, caos}` amb paràmetres (p. ex. `fire`, `bulletSpeed`, `bounces`, `maxBullets`, `powerups`, `storm`, `rounds`, `winScore`, `teams`, `respawn`).
+
 ## Estil
 - Fons #14161a, terra #2e3a2a amb quadrícula subtil, parets #c9b48a amb vora fosca, accent #ffcc33.
 - Tancs (per ordre): #e6194b #3cb44b #4363d8 #ffe119 #f58231 #911eb4 #42d4f4 #f032e6.

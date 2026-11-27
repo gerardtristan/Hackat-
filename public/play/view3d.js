@@ -10,7 +10,7 @@
   }
 
   var T, renderer, scene, camera, hemi, cannon, world = null, curMap = null;
-  var G = {}, M = {}, tanks = {}, bullets = [], booms = [], glowTex;
+  var G = {}, M = {}, tanks = {}, bullets = [], pups = [], booms = [], glowTex;
   var dummy, tmpColor, mapW = 960, mapH = 560;
 
   function init(canvas) {
@@ -41,11 +41,13 @@
     G.barrel.rotateZ(-Math.PI / 2); G.barrel.translate(10, 0, 0); // al llarg de +X
     G.bullet = new T.SphereGeometry(2.5, 8, 6);
     G.boom = new T.IcosahedronGeometry(1, 1);
+    G.pu = new T.OctahedronGeometry(7, 0);
     M.track = new T.MeshLambertMaterial({ color: 0x1d2024 });
     M.wreck = new T.MeshLambertMaterial({ color: 0x3a3c40 });
     M.bullet = new T.MeshBasicMaterial({ color: 0xfff3c4 });
     glowTex = makeGlow();
     M.halo = new T.SpriteMaterial({ map: glowTex, color: 0xffcc33, blending: T.AdditiveBlending, depthWrite: false, transparent: true });
+    M.fire = new T.SpriteMaterial({ map: glowTex, color: 0xff5a1a, blending: T.AdditiveBlending, depthWrite: false, transparent: true });
 
     // Canó propi fix davant la càmera, sempre per sobre de tot (no es fica dins les parets)
     M.cannon = new T.MeshLambertMaterial({ color: 0x2b2e33, depthTest: false });
@@ -237,8 +239,9 @@
     var tur = new T.Mesh(G.turret, paint); tur.position.y = 14;
     var bar = new T.Mesh(G.barrel, paint); bar.position.y = 14;
     g.add(body, tl, tr, tur, bar);
-    g.userData = { paint: [body, tur, bar], mat: paint, alive: true, label: nameSprite(name, color) };
-    g.add(g.userData.label);
+    var fire = new T.Sprite(M.fire); fire.position.y = 16; fire.visible = false; // halo de foc quan crema
+    g.userData = { paint: [body, tur, bar], mat: paint, alive: true, label: nameSprite(name, color), fire: fire };
+    g.add(g.userData.label, fire);
     scene.add(g);
     return g;
   }
@@ -298,6 +301,8 @@
         u.paint.forEach(function (m) { m.material = p.alive ? u.mat : M.wreck; });
         u.label.visible = p.alive;
       }
+      u.fire.visible = !!p.burn && p.alive;
+      if (u.fire.visible) u.fire.scale.setScalar(34 + Math.sin(performance.now() / 60 + p.x) * 6);
     });
     Object.keys(tanks).forEach(function (id) { if (!seen[id]) tanks[id].visible = false; });
 
@@ -312,6 +317,19 @@
       var d = v.bullets[i];
       b.visible = !!d;
       if (d) b.position.set(d[0], 12, d[1]);
+    });
+
+    // Power-ups: octàedres de color que suren i giren (geometria compartida, material per color)
+    var pu = v.powerups || [], tt = performance.now() / 1000;
+    while (pups.length < pu.length) { var o = new T.Mesh(G.pu, M.bullet); scene.add(o); pups.push(o); }
+    pups.forEach(function (o, i) {
+      var d = pu[i];
+      o.visible = !!d;
+      if (!d) return;
+      var k = 'b' + d[2];
+      o.material = M[k] || (M[k] = new T.MeshBasicMaterial({ color: d[2] }));
+      o.position.set(d[0], 12 + Math.sin(tt * 2 + i) * 3, d[1]);
+      o.rotation.y = tt * 2;
     });
 
     // Explosions: creixen i s'esvaeixen en 0,8 s

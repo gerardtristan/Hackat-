@@ -1,5 +1,6 @@
 // Sales en memòria: creació, entrada, reconnexió, espera i pont cap a game.js
 const { toMessage } = require('./map');
+const MODES = require('./modes');
 const COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#ffe119', '#f58231', '#911eb4', '#42d4f4', '#f032e6'];
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // sense I ni O
 const MAX_PLAYERS = 8;
@@ -19,6 +20,19 @@ const obj = (d) => (d && typeof d === 'object' ? d : {});
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 // Número entre -1 i 1; qualsevol altra cosa és 0
 const axis = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+// Mode vàlid o "classica"
+const modeOf = (m) => (typeof m === 'string' && Object.hasOwn(MODES, m) ? m : 'classica');
+const isTeams = (room) => MODES[modeOf(room.mode)].teams;
+// Equip amb menys jugadors connectats (sense comptar-ne un)
+function smallestTeam(room, except) {
+  const n = (tm) => room.players.filter((p) => p !== except && p.connected && p.team === tm).length;
+  return n('blau') < n('groc') ? 'blau' : 'groc';
+}
+// Equips equilibrats entre els connectats (fora d'Equips, team null); els desconnectats en tindran en tornar
+function balanceTeams(room) {
+  let i = 0;
+  for (const p of room.players) p.team = isTeams(room) && p.connected ? (i++ % 2 ? 'blau' : 'groc') : null;
+}
 
 function newCode() {
   let code;
@@ -30,8 +44,10 @@ function newCode() {
 }
 
 function emitLobby(io, room) {
-  const players = room.players.map(({ id, name, color, score, connected }) => ({ id, name, color, score, connected }));
-  io.to(room.code).emit('lobby', { players });
+  const players = room.players.map(({ id, name, color, score, connected, team }) => ({ id, name, color, score, connected, team: team ?? null }));
+  const msg = { players, mode: modeOf(room.mode) };
+  if (isTeams(room)) msg.teams = room.teamScore || { groc: 0, blau: 0 };
+  io.to(room.code).emit('lobby', msg);
 }
 
 function deleteRoom(room) {
@@ -63,7 +79,7 @@ function attach(io) {
       const me = myPlayer();
       if (!me) return;
       me.player.connected = false;
-      me.player.input = { turn: 0, move: 0, fire: false };
+      me.player.input = { turn: 0, move: 0, fire: false, ext: false };
       if (me.room.state !== 'lobby') game?.playerLeft?.(io, me.room, me.player); // mata el tanc
       socket.leave(me.room.code);
       emitLobby(io, me.room);
@@ -74,7 +90,7 @@ function attach(io) {
       const old = myScreenRoom();
       if (old) { socket.leave(old.code); deleteRoom(old); }
       leavePlayer();
-      const room = { code: newCode(), screenId: socket.id, players: [], state: 'lobby', deleteTimer: null };
+      const room = { code: newCode(), screenId: socket.id, players: [], state: 'lobby', deleteTimer: null, mode: 'classica', teamScore: { groc: 0, blau: 0 } };
       rooms.set(room.code, room);
       socket.data.code = room.code;
       socket.join(room.code);
@@ -98,7 +114,7 @@ function attach(io) {
       if (!player) {
         if (room.players.length >= MAX_PLAYERS) return socket.emit('join:error', { reason: 'full' });
         const n = room.players.length;
-        player = { id: `p${n + 1}`, name, color: COLORS[n], score: 0, input: { turn: 0, move: 0, fire: false } };
+        player = { id: `p${n + 1}`, name, color: COLORS[n], score: 0, team: null, input: { turn: 0, move: 0, fire: false, ext: false } };
         room.players.push(player);
       }
       // Si aquest socket ja era un altre jugador (o d'una altra sala), aquell queda desconnectat
@@ -108,7 +124,9 @@ function attach(io) {
       player.connected = true;
       // Espera la propera ronda si no té el tanc viu (una reconnexió ràpida el pot tenir encara viu)
       player.waiting = room.state !== 'lobby' && !room.game?.tanks.some((t) => t.id === player.id && t.alive);
-      player.input = { turn: 0, move: 0, fire: false };
+      player.input = { turn: 0, move: 0, fire: false, ext: false };
+      // Equips: qui entra (o torna sense equip) va al més petit
+      if (isTeams(room) && !player.team) player.team = smallestTeam(room, player);
 
       socket.data.code = room.code;
       socket.join(room.code);
@@ -122,13 +140,26 @@ function attach(io) {
       const me = myPlayer();
       if (!me) return;
       const d = obj(data);
-      me.player.input = { turn: axis(d.turn), move: axis(d.move), fire: d.fire === true };
+      me.player.input = { turn: axis(d.turn), move: axis(d.move), fire: d.fire === true, ext: d.ext === true };
     });
 
-    socket.on('game:start', () => {
+    // Tria del mode a la sala d'espera (o a la pantalla final, abans de tornar a jugar)
+    socket.on('mode:set', (data) => {
+      const room = myScreenRoom();
+      if (!room || (room.state !== 'lobby' && room.state !== 'game_over')) return;
+      room.mode = modeOf(obj(data).mode);
+      balanceTeams(room);
+      emitLobby(io, room);
+    });
+
+    socket.on('game:start', (data) => {
       const room = myScreenRoom();
       if (!room || room.state !== 'lobby') return;
       if (room.players.filter((p) => p.connected).length < 2) return;
+      room.mode = modeOf(obj(data).mode);
+      balanceTeams(room);
+      room.teamScore = { groc: 0, blau: 0 };
+      emitLobby(io, room);
       startGame(io, room);
     });
 
@@ -136,6 +167,7 @@ function attach(io) {
       const room = myScreenRoom();
       if (!room) return;
       room.players.forEach((p) => (p.score = 0));
+      room.teamScore = { groc: 0, blau: 0 };
       emitLobby(io, room);
       startGame(io, room); // amb menys de 2 connectats, newRound torna la sala a "lobby" (game.toLobby)
     });
@@ -153,4 +185,4 @@ function attach(io) {
   });
 }
 
-module.exports = { attach, rooms, emitLobby };
+module.exports = { attach, rooms, emitLobby, balanceTeams };

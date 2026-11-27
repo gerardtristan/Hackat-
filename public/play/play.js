@@ -22,18 +22,18 @@
 
   // ---- Controls (onada 2) ----
   var playing = false;
-  var input = { turn: 0, move: 0, fire: false }, sent = { turn: 0, move: 0, fire: false };
+  var input = { turn: 0, move: 0, fire: false, ext: false }, sent = { turn: 0, move: 0, fire: false, ext: false };
   var lastSend = 0, sendTimer = null;
-  var joyId = null, fireId = null; // identificador del toc (Touch.identifier o 'mouse')
-  var joyEl = $('joy'), knob = $('knob'), fireEl = $('fire');
+  var joyId = null, fireId = null, extId = null; // identificador del toc (Touch.identifier o 'mouse')
+  var joyEl = $('joy'), knob = $('knob'), fireEl = $('fire'), extEl = $('ext');
 
   // Envia només si ha canviat, com a màxim cada 50 ms; l'últim estat sempre acaba sortint
   function flush() {
     sendTimer = null;
-    if (input.turn === sent.turn && input.move === sent.move && input.fire === sent.fire) return;
+    if (input.turn === sent.turn && input.move === sent.move && input.fire === sent.fire && input.ext === sent.ext) return;
     var wait = 50 - (Date.now() - lastSend);
     if (wait > 0) { sendTimer = setTimeout(flush, wait); return; }
-    sent = { turn: input.turn, move: input.move, fire: input.fire };
+    sent = { turn: input.turn, move: input.move, fire: input.fire, ext: input.ext };
     lastSend = Date.now();
     socket.emit('input', sent);
   }
@@ -57,14 +57,16 @@
   }
   function joyEnd() { joyId = null; knob.style.transform = ''; input.turn = input.move = 0; update(); }
   function setFire(on, id) { fireId = on ? id : null; fireEl.classList.toggle('on', on); input.fire = on; update(); }
-  function releaseAll() { if (joyId !== null) joyEnd(); if (fireId !== null) setFire(false); }
+  function setExt(on, id) { extId = on ? id : null; extEl.classList.toggle('on', on); input.ext = on; update(); }
+  function releaseAll() { if (joyId !== null) joyEnd(); if (fireId !== null) setFire(false); if (extId !== null) setExt(false); }
 
   // Un toc nou: si cau al FOC dispara, si cau a la meitat esquerra mou el joystick
   function press(id, x, y, target) {
     if (fireId === null && fireEl.contains(target)) setFire(true, id);
+    else if (extEl.contains(target)) { if (extId === null && !extEl.classList.contains('off')) setExt(true, id); } // gris: no fa res
     else if (joyId === null && x < innerWidth / 2) { joyId = id; joyMove(x, y); }
   }
-  function release(id) { if (id === joyId) joyEnd(); if (id === fireId) setFire(false); }
+  function release(id) { if (id === joyId) joyEnd(); if (id === fireId) setFire(false); if (id === extId) setExt(false); }
 
   // Pantalla completa en un gest de l'usuari (a iPhone no existeix o falla: s'ignora)
   function goFull() {
@@ -123,7 +125,7 @@
   socket.on('join:ok', function (d) {
     me.id = d.id; me.color = d.color; me.joined = true;
     retryUntil = 0;
-    sent = { turn: 0, move: 0, fire: false }; update(); // el servidor posa l'input a zero en entrar: reenvia el que tinc
+    sent = { turn: 0, move: 0, fire: false, ext: false }; update(); // el servidor posa l'input a zero en entrar: reenvia el que tinc
     btn.disabled = false;
     document.documentElement.style.setProperty('--me', d.color);
     if (gl) TKView3D.setMyColor(d.color);
@@ -157,13 +159,30 @@
     join();
   });
 
+  // Modes de joc: nom i explicació per a la pantalla d'espera
+  var MODES = {
+    classica: ['Clàssica', "L'últim viu suma. Primer a 5."],
+    equips: ['Equips', 'Groc contra Blau. Sense foc amic.'],
+    rei: ['Rei del turó', "Queda't sol a la zona per sumar. Primer a 30."],
+    caos: ['Caos de rebots', 'Sense foc: un tret mata. Bales que reboten 4 cops.']
+  };
+  var TEAMS = { groc: ['Equip Groc', '#ffcc33'], blau: ['Equip Blau', '#4aa3ff'] };
+  function showMode(mode, team) {
+    var m = MODES[mode] || MODES.classica, tm = mode === 'equips' && TEAMS[team];
+    $('modeName').textContent = m[0];
+    $('modeHelp').textContent = m[1];
+    $('myTeam').hidden = !tm;
+    if (tm) { $('myTeam').textContent = "Ets de l'" + tm[0]; $('myTeam').style.color = tm[1]; }
+  }
+  showMode('classica');
+
   socket.on('lobby', function (d) {
-    var players = (d && d.players) || [];
+    var players = (d && d.players) || [], myTeam = null;
     var list = $('players');
     list.textContent = '';
     players.forEach(function (p) {
       roster[p.id] = p;
-      if (p.id === me.id) $('myScore').textContent = $('hudScore').textContent = p.score;
+      if (p.id === me.id) { $('myScore').textContent = $('hudScore').textContent = p.score; myTeam = p.team; }
       var li = document.createElement('li'), dot = document.createElement('i');
       dot.style.background = p.color;
       li.appendChild(dot);
@@ -172,6 +191,7 @@
       list.appendChild(li);
     });
     $('nPlayers').textContent = players.length;
+    showMode(d && d.mode, myTeam);
   });
 
   // ---- Periscopi (onada 3) ----
@@ -215,6 +235,12 @@
       if (gl && v) TKView3D.explode(v[1], v[2], roster[ev.victim] && roster[ev.victim].color);
       if (ev.victim === me.id) vibrate([200, 100, 200]);
       else if (ev.by != null && ev.by === me.id) vibrate(40); // by null = desconnexió
+    } else if (ev.type === 'pickup') {
+      if (ev.id === me.id) vibrate(30);
+    } else if (ev.type === 'round_end' && TEAMS[ev.team]) {
+      banner = "Guanya l'" + TEAMS[ev.team][0];
+    } else if (ev.type === 'game_over' && TEAMS[ev.team]) {
+      banner = "L'" + TEAMS[ev.team][0] + ' guanya la partida';
     } else if (ev.type === 'round_end') {
       banner = ev.winner == null ? 'Empat' : ev.winner === me.id ? 'Guanyes la ronda!' : nameOf(ev.winner) + ' guanya';
     } else if (ev.type === 'game_over') {
@@ -264,6 +290,7 @@
     scopeMsg.classList.toggle('num', num);
     var dead = !!row && !alive;
     (gl ? glCanvas : scope).classList.toggle('dead', dead);
+    drawStatus(row, alive);
     if (!dead) deadAt = 0; else if (!deadAt) deadAt = Date.now();
 
     // Mida real del canvas del visor amb devicePixelRatio
@@ -279,13 +306,46 @@
     drawRadar(cam);
   }
 
+  // Power-ups: [etiqueta a la franja, color, bit de flags (0 = no és un estat)]
+  var PU = { escut: ['ESCUT', '#4aa3ff', 4], turbo: ['TURBO', '#ffcc33', 8], rebot: ['REBOT+', '#3cdc8c', 16],
+    triple: ['TRIPLE', '#f78cf0', 32], extintor: ['', '#ff4a3a', 0] };
+  var hudFx = $('hudFx'), gameEl = $('game'), burnT = $('burnT'), repBar = $('repBar'), extN = $('extN');
+  var fxKey = -1, lastVib = 0;
+
+  // Foc, reparació, extintor i icones de power-ups del meu tanc (state.p[5..6] i state.fx)
+  function drawStatus(row, alive) {
+    var f = (row && alive && Number(row[5])) || 0, ext = (row && Number(row[6])) || 0;
+    var fx = (cur.fx && cur.fx[me.id]) || [0, 0];
+    var rep = !!(f & 2), burning = !!(f & 1) && !rep;
+    gameEl.classList.toggle('burning', burning);
+    gameEl.classList.toggle('repairing', rep);
+    extEl.classList.toggle('off', !burning || ext <= 0);
+    if (extN.textContent !== String(ext)) extN.textContent = ext;
+    if (burning) {
+      burnT.textContent = Math.max(0, Math.ceil(Number(fx[0]) || 0));
+      if (Date.now() - lastVib > 1000) { lastVib = Date.now(); vibrate(80); } // vibració intermitent mentre cremo
+    }
+    if (rep) repBar.style.width = Math.round(Math.min(1, Number(fx[1]) || 0) * 100) + '%';
+    if (cur.sc && cur.sc[me.id] != null) $('hudScore').textContent = cur.sc[me.id]; // Rei: punts en temps real
+    if (f === fxKey) return;
+    fxKey = f;
+    hudFx.textContent = '';
+    Object.keys(PU).forEach(function (t) {
+      if (!(f & PU[t][2])) return;
+      var b = document.createElement('b');
+      b.textContent = PU[t][0]; b.style.background = PU[t][1];
+      hudFx.appendChild(b);
+    });
+  }
+
   function draw3D(cam, k, dead, W, dpr) {
     if (cam) cam.rise = dead ? Math.min(140, (Date.now() - deadAt) / 1000 * 25) : 0; // puja lentament
     TKView3D.render({
       cam: cam,
+      powerups: (cur.k || []).map(function (u) { return [u[1], u[2], (PU[u[0]] || PU.extintor)[1]]; }),
       tanks: (cur.p || []).map(function (p) {
         var q = interp(p, k), pl = roster[p[0]] || {};
-        q.id = p[0]; q.alive = Number(p[4]) === 1; q.me = p[0] === me.id;
+        q.id = p[0]; q.alive = Number(p[4]) === 1; q.me = p[0] === me.id; q.burn = (p[5] & 1) && !(p[5] & 2);
         q.color = pl.color || '#cccccc'; q.name = pl.name || '';
         return q;
       }),
@@ -343,6 +403,7 @@
       TKDraw.drawTank(ctx, q.x, q.y, q.a, pl ? pl.color : '#cccccc', Number(p[4]) === 1);
     });
     bulletsAt(k).forEach(function (b) { TKDraw.drawBullet(ctx, b[0], b[1]); });
+    drawExtras(ctx, 1, 2);
     ctx.restore();
 
     // Retícula fixa (sense girar): cercles de distància, línia vertical i creu de mira
@@ -358,6 +419,20 @@
     ctx.moveTo(R - s, my); ctx.lineTo(R + s, my);
     ctx.moveTo(R, my - s); ctx.lineTo(R, my + s);
     ctx.stroke();
+  }
+
+  // Zona (turó o tempesta) i power-ups, en coordenades del món escalades per sc
+  function drawExtras(ctx, sc, lw) {
+    var z = cur.z;
+    if (z) {
+      ctx.strokeStyle = '#ffcc33'; ctx.lineWidth = lw; ctx.setLineDash([4 * lw, 3 * lw]);
+      ctx.beginPath(); ctx.arc(z[0] * sc, z[1] * sc, z[2] * sc, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    (cur.k || []).forEach(function (u) {
+      ctx.fillStyle = (PU[u[0]] || PU.extintor)[1]; ctx.strokeStyle = '#000'; ctx.lineWidth = lw * 0.6;
+      ctx.beginPath(); ctx.arc(u[1] * sc, u[2] * sc, Math.max(3, 8 * sc), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
   }
 
   // Mini-radar zenital: parets del mapa (fons en memòria per mapa), jo i els altres tancs vius
@@ -377,6 +452,12 @@
     }
     rctx.clearRect(0, 0, radar.width, radar.height);
     rctx.drawImage(radarBg, 0, 0);
+    drawExtras(rctx, sc, 1.5);
+    var z = cur.z;
+    if (z && cam && Math.hypot(z[0] - cam.x, z[1] - cam.y) > z[2]) { // fora de la zona: línia de mi cap al centre
+      rctx.strokeStyle = 'rgba(255,204,51,0.8)'; rctx.lineWidth = 1;
+      rctx.beginPath(); rctx.moveTo(cam.x * sc, cam.y * sc); rctx.lineTo(z[0] * sc, z[1] * sc); rctx.stroke();
+    }
     (cur.p || []).forEach(function (p) {
       if (p[0] === me.id || Number(p[4]) !== 1) return;
       rctx.fillStyle = (roster[p[0]] && roster[p[0]].color) || '#cccccc';
@@ -391,7 +472,8 @@
   }
   requestAnimationFrame(frame);
 
-  // ---- Mode ?fake=1[&seed=N][&biome=volca]: mapa de /debug/map, el meu tanc (amb el joystick) i 3 bots ----
+  // ---- Mode ?fake=1[&seed=N][&biome=volca][&state=burn|rep]: mapa de /debug/map, el meu tanc (amb el joystick) i 3 bots ----
+  // Sense &state: cicle de 11 s (crema 4,5 s, repara 2,5 s, normal 4 s); APAGA mentre crema passa a reparar.
   if (FAKE) startFake();
   function startFake() {
     var seed = QS.get('seed') || Math.floor(Math.random() * 1e6), forced = QS.get('biome');
@@ -421,7 +503,10 @@
     var solid = function (x, y) { return (m.walls[Math.floor(y / t)] || '1')[Math.floor(x / t)] !== '0'; };
     var blocked = function (x, y) { return solid(x - 13, y - 13) || solid(x + 13, y - 13) || solid(x - 13, y + 13) || solid(x + 13, y + 13); };
     var tk = ids.map(function (id, i) { var s = m.spawns[i]; return { id: id, x: s.x, y: s.y, a: s.angle, alive: 1, cool: 1 + i }; });
-    var shots = [], lastFire = false, dt = 1 / 30, tick = 0;
+    var shots = [], lastFire = false, lastExt = false, dt = 1 / 30, tick = 0, ft = 0, ext = 2, force = QS.get('state');
+    var S = m.spawns, cx = m.w * t / 2, cy = m.h * t / 2;
+    var pk = [['escut', S[4] || { x: cx - 120, y: cy }], ['turbo', S[5] || { x: cx + 120, y: cy }], ['extintor', S[6] || { x: cx, y: cy }]]
+      .map(function (q) { return [q[0], q[1].x, q[1].y]; });
     var near = tk.slice(1).sort(function (p, q) { return Math.hypot(p.x - tk[0].x, p.y - tk[0].y) - Math.hypot(q.x - tk[0].x, q.y - tk[0].y); })[0];
     tk[0].a = Math.atan2(near.y - tk[0].y, near.x - tk[0].x); // per a les captures: comença mirant el bot més proper
     function shoot(p) {
@@ -437,10 +522,19 @@
     onMap(m);
     setInterval(function () {
       tick++;
+      // Foc i reparació del meu tanc: fase segons ft (s dins el cicle)
+      ft = (ft + dt) % 11;
+      if (force === 'burn') ft %= 4.5;
+      else if (force === 'rep') ft = 4.5 + ft % 2.5;
+      if (input.ext && !lastExt && ft < 4.5 && ext > 0) { ext--; ft = 4.5; }
+      lastExt = input.ext;
+      if (ft < dt) ext = 2; // cicle nou: càrregues de nou
+      var burnS = ft < 4.5 ? 5 - ft : 0, repK = ft >= 4.5 && ft < 7 ? (ft - 4.5) / 2.5 : 0;
+      var myFlags = 4 | 16 | (burnS || repK ? 1 : 0) | (repK ? 2 : 0);
       tk.forEach(function (p, i) {
         if (!p.alive) return;
         if (i === 0) { // jo: el joystick i el FOC de la pantalla
-          drive(p, input.turn, input.move);
+          if (!repK) drive(p, input.turn, input.move); // reparant: quiet
           if (input.fire && !lastFire) shoot(p);
           lastFire = input.fire;
           return;
@@ -464,8 +558,10 @@
       });
       onState({
         t: Date.now(), s: 'playing',
-        p: tk.map(function (p) { return [p.id, Math.round(p.x), Math.round(p.y), Math.round(p.a * 100) / 100, p.alive]; }),
-        b: shots.map(function (b) { return [Math.round(b.x), Math.round(b.y)]; })
+        p: tk.map(function (p, i) { return [p.id, Math.round(p.x), Math.round(p.y), Math.round(p.a * 100) / 100, p.alive, i ? (i === 2 ? 1 : 0) : myFlags, i ? 2 : ext]; }),
+        b: shots.map(function (b) { return [Math.round(b.x), Math.round(b.y)]; }),
+        fx: { me: [Math.round(burnS * 10) / 10, Math.round(repK * 100) / 100], b2: [3, 0] },
+        k: pk, z: [cx, cy, 90]
       });
     }, 33);
   }

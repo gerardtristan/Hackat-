@@ -23,3 +23,12 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Mapes aleatoris:** `generate(seed)` amb mulberry32; si un mapa no passa les validacions es torna a generar (~10% dels intents). El mapa de cada ronda viu a `room.game.map`; en reconnectar-se, el mòbil rep el map actual.
 - **Proves de posició:** tests/sim.js substitueix les parets per un mapa obert conegut (només vora) per col·locar tancs a posicions fixes; la prova de parets fa servir mapes aleatoris reals.
 - **Captures:** a public/assets/captures/ (per a la web i la presentació), fetes amb el mode ?fake=1.
+- **mode:set:** esdeveniment nou pantalla->servidor perquè el mòbil vegi el mode triat a la sala d'espera abans de Començar (el contracte només tenia game:start {mode}).
+- **hit es manté:** quan un tanc mor s'envia `kill` (amb causa) i també el `hit` de sempre, perquè els clients antics no es trenquin.
+- **Equips:** es reparteixen en començar (alternant per ordre d'entrada); qui entra després va a l'equip més petit. En empat d'equips, `team` és null.
+- **Rei:** els punts del turó també es copien a `player.score`; qui entra a mitja partida rep un tanc als ~3 s.
+- **Extintor:** el temps de foc s'atura mentre es repara. El botó del mòbil diu "APAGA" (imperatiu, com la resta de textos).
+- **Tempesta:** l'escut no protegeix de la tempesta. El cercle va de cobrir tot el mapa a radi 60 en 30 s.
+- **Test de temps del generador:** mesura temps de CPU del procés (no de rellotge) perquè no falli quan la màquina va carregada.
+- **Tret triple:** pot superar el màxim de bales vives (el límit es comprova abans del tret); és el que fa valuós el power-up.
+- **Desconnexió en plena ronda:** el tanc mor amb `hit {by:null}` però sense `kill` (no hi ha causa "desconnexió" i no volem desconnexions al registre de baixes).
