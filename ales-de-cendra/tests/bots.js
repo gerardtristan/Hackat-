@@ -43,7 +43,9 @@ const EVENTS = {
 function checkState(d) {
   if (!isObj(d)) return err('state no és objecte', d);
   const { sc, ...rest } = d; // sc és opcional
-  if (!sameKeys(rest, ['t', 's', 'p', 'b', 'r', 'z', 'k'])) err('state: claus incorrectes', Object.keys(d));
+  const { h, ...base } = rest; // h: zona del mode rei, opcional
+  if (!sameKeys(base, ['t', 's', 'p', 'b', 'r', 'z', 'k'])) err('state: claus incorrectes', Object.keys(d));
+  if (h !== undefined && !(h === null || (Array.isArray(h) && h.length === 4 && h.every(fin)))) err('state.h invàlid', h);
   if (!fin(d.t)) err('state.t no és número', d.t);
   if (!STATES.includes(d.s)) err('state.s invàlid', d.s);
   if (!Array.isArray(d.p)) return err('state.p no és array', d.p);
@@ -82,7 +84,8 @@ function checkLobby(d) {
 }
 
 function checkEnd(name, d) {
-  if (!isObj(d) || !sameKeys(d, ['winner', 'scores']) || !idOrNull(d.winner) || !isObj(d.scores)) err(`${name} invàlid`, d);
+  const { team, ...e } = isObj(d) ? d : {}; // team: només en mode equips
+  if (!isObj(d) || !sameKeys(e, ['winner', 'scores']) || !idOrNull(d.winner) || !isObj(d.scores) || ![undefined, null, 'A', 'B'].includes(team)) err(`${name} invàlid`, d);
 }
 
 function checkEvent(d) {

@@ -3,8 +3,15 @@
 (function () {
   var C = THREE.Color;
   var FOG = 0x7a4e33;                 // boira taronja/marró
-  var MUD = new C(0x2f251f), ROCK = new C(0x6b5f55), ASH = new C(0xd9d3c9);
   var SUN_DIR = new THREE.Vector3(-0.75, 0.22, -0.62).normalize(); // sol baix
+  // Biomes: terreny per altura [fang, roca, cim], aigua, boira, cel [baix, mig, dalt], sol, llum [cel, terra, sol], cendra [color, vent, caiguda]
+  var BIOMES = {
+    cendra: { nom: 'Cendra', t: [0x2f251f, 0x6b5f55, 0xd9d3c9], w: [0x2b3a3c, 0x0d1414], fog: 0x7a4e33, sky: [0x5e3d2b, 0xc4703c, 0x4b4542], sun: 0xff3b22, l: [0xd2ae95, 0x2a201a, 0xff6a3a], a: [0xd8d0c4, 2, -4] },
+    desert: { nom: 'Desert', t: [0x8a6a3e, 0xb8925a, 0xe0c48e], w: [0x4a5a48, 0x101810], fog: 0xb08850, sky: [0x9a7448, 0xe0a860, 0x8a7a6a], sun: 0xffb040, l: [0xffe0b0, 0x5a4020, 0xffc070], a: [0xd8b070, 14, -1] },
+    neu: { nom: 'Neu', t: [0x4a4e55, 0x8a9098, 0xf2f4f8], w: [0x5a7080, 0x101820], fog: 0xb8c0c8, sky: [0x9aa4ae, 0xd0d6dc, 0x7a8490], sun: 0xffd8c0, l: [0xe8eef8, 0x404650, 0xfff0e0], a: [0xffffff, 3, -7] },
+    volca: { nom: 'Volcà', t: [0x1a1412, 0x3a2c26, 0x5a4038], w: [0xff4a10, 0xc02800], fog: 0x5a1e10, sky: [0x3a1208, 0xa0300f, 0x2a1a18], sun: 0xff2a10, l: [0xff9070, 0x200a05, 0xff4020], a: [0xff7a2a, 1, 3] },
+    ruines: { nom: 'Ruïnes', t: [0x3a3a3c, 0x6a6a6c, 0xb0b0b0], w: [0x2e3436, 0x0a0c0c], fog: 0x6a6866, sky: [0x585654, 0x9a948c, 0x4a4a4c], sun: 0xffe0c0, l: [0xc8c4c0, 0x2a2a2a, 0xd8d0c8], a: [0xaaaaaa, 3, -3] }
+  };
 
   // Decorat: [geometria (base a y=0), color, opacitat]
   function decorGeo(type) {
@@ -23,9 +30,9 @@
   function smooth(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
   // Cel: esfera amb degradat per vèrtex (sense boira) i un sol vermell
-  function makeSky(R) {
-    var g = new THREE.SphereGeometry(R, 24, 12), pos = g.attributes.position, cols = [];
-    var low = new C(0x5e3d2b), mid = new C(0xc4703c), top = new C(0x4b4542), c = new C();
+  function paintSky(g, R, pal) {
+    var pos = g.attributes.position, cols = [];
+    var low = new C(pal[0]), mid = new C(pal[1]), top = new C(pal[2]), c = new C();
     for (var i = 0; i < pos.count; i++) {
       var k = pos.getY(i) / R; // -1..1
       if (k < 0.08) c.copy(low).lerp(mid, smooth(-0.2, 0.08, k));
@@ -33,6 +40,10 @@
       cols.push(c.r, c.g, c.b);
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  }
+  function makeSky(R) {
+    var g = new THREE.SphereGeometry(R, 24, 12);
+    paintSky(g, R, BIOMES.cendra.sky);
     var sky = new THREE.Group();
     sky.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
     var sun = new THREE.Mesh(new THREE.CircleGeometry(R * 0.05, 20), new THREE.MeshBasicMaterial({ color: 0xff3b22, fog: false, depthWrite: false }));
@@ -42,6 +53,7 @@
     halo.position.copy(SUN_DIR).multiplyScalar(R * 0.96);
     halo.lookAt(0, 0, 0);
     sky.add(halo, sun);
+    sky.userData = { g: g, R: R, sun: sun, halo: halo };
     sky.renderOrder = -1;
     return sky;
   }
@@ -55,7 +67,8 @@
     scene.background = new C(FOG);
     scene.fog = new THREE.Fog(FOG, opts.fogNear || 150, opts.fogFar || 350);
     var camera = new THREE.PerspectiveCamera(75, 1, 0.5, far);
-    scene.add(new THREE.HemisphereLight(0xd2ae95, 0x2a201a, 0.8));
+    var hemi = new THREE.HemisphereLight(0xd2ae95, 0x2a201a, 0.8);
+    scene.add(hemi);
     var sunLight = new THREE.DirectionalLight(0xff6a3a, 0.75);
     sunLight.position.copy(SUN_DIR).multiplyScalar(100);
     scene.add(sunLight);
@@ -64,7 +77,8 @@
 
     var mapGroup = null, planes = {}, smokes = [], smokeMesh = null;
     var dummy = new THREE.Object3D();
-    var world = { scene: scene, camera: camera, renderer: renderer, terrain: null };
+    var world = { scene: scene, camera: camera, renderer: renderer, terrain: null, biome: BIOMES.cendra };
+    var ashWind = 2, ashFall = -4;
 
     world.setMap = function (map) {
       if (mapGroup) {
@@ -78,6 +92,14 @@
       if (!window.TERRAIN) { console.warn('Falta TERRAIN (shared/terrain.js)'); return; }
       var t = world.terrain = TERRAIN.generate(map.seed);
       var res = t.res || 64, size = t.size || 400;
+      // Bioma (desconegut -> cendra): boira, llums, cel i cendra
+      var B = world.biome = BIOMES[map.biome || t.biome] || BIOMES.cendra;
+      scene.background.set(B.fog); scene.fog.color.set(B.fog);
+      hemi.color.set(B.l[0]); hemi.groundColor.set(B.l[1]); sunLight.color.set(B.l[2]);
+      paintSky(sky.userData.g, sky.userData.R, B.sky);
+      sky.userData.sun.material.color.set(B.sun); sky.userData.halo.material.color.set(B.sun);
+      ash.material.color.set(B.a[0]); ashWind = B.a[1]; ashFall = B.a[2];
+      var MUD = new C(B.t[0]), ROCK = new C(B.t[1]), ASH = new C(B.t[2]);
 
       // Terreny: una sola malla; vèrtex (i,j) -> x = i*pas, z = j*pas
       var g = new THREE.PlaneGeometry(size, size, res - 1, res - 1);
@@ -96,7 +118,7 @@
       mapGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })));
 
       // Aigua del riu: un pla a sobre de l'altura del riu (2); el relleu tapa la resta
-      var water = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshLambertMaterial({ color: 0x2b3a3c, emissive: 0x0d1414, transparent: true, opacity: 0.85 }));
+      var water = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshLambertMaterial({ color: B.w[0], emissive: B.w[1], transparent: true, opacity: 0.85 }));
       water.rotation.x = -Math.PI / 2;
       water.position.set(size / 2, 2.4, size / 2);
       mapGroup.add(water);
@@ -271,11 +293,33 @@
       camera.getWorldDirection(ashC);
       var c = ashC.multiplyScalar(ASH_B * 0.55).add(camera.position), o = [c.x - ASH_B / 2, c.y - ASH_B / 2, c.z - ASH_B / 2];
       for (var i = 0; i < ASH_N * 3; i += 3) {
-        ashBase[i] += 2 * dt; ashBase[i + 1] -= 4 * dt; // vent suau i caiguda lenta
+        ashBase[i] += ashWind * dt; ashBase[i + 1] += ashFall * dt; // vent i caiguda segons el bioma
         for (var j = 0; j < 3; j++) ashPos[i + j] = o[j] + wrap(ashBase[i + j] - o[j]);
       }
       ashGeo.attributes.position.needsUpdate = true;
     }
+
+    // Rei del cel: zona daurada (h = [cx, cy, cz, radi], cilindre de 50 u d'alt) amb anells que pugen
+    var zone = new THREE.Group(), ZH = 50;
+    var zoneMat = new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+    zone.add(new THREE.Mesh(new THREE.CylinderGeometry(1, 1, ZH, 40, 1, true), zoneMat));
+    var zr = new THREE.TorusGeometry(1, 0.012, 4, 40);
+    zr.rotateX(Math.PI / 2);
+    for (var zi = 0; zi < 3; zi++) zone.add(new THREE.Mesh(zr, new THREE.MeshBasicMaterial({ color: 0xffdd66, transparent: true, opacity: 0.7 })));
+    zone.visible = false;
+    scene.add(zone);
+    world.updateZone = function (h) {
+      zone.visible = !!(h && h.length >= 4);
+      if (!zone.visible) return;
+      zone.position.set(h[0], h[1], h[2]);
+      zone.children[0].scale.set(h[3], 1, h[3]);
+      var t = performance.now() / 1000;
+      for (var i = 1; i < zone.children.length; i++) {
+        var r = zone.children[i];
+        r.scale.setScalar(h[3]);
+        r.position.y = (((t * 0.3 + i / 3) % 1) - 0.5) * ZH;
+      }
+    };
 
     world.resize = function () {
       var w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
@@ -296,5 +340,5 @@
     return world;
   }
 
-  window.ACScene = { create: create };
+  window.ACScene = { create: create, BIOMES: BIOMES };
 })();

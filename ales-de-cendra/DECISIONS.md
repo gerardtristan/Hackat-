@@ -27,3 +27,7 @@ Decisions del pilot, una línia cadascuna (la més simple quan hi havia dubte).
 - **Giroscopi:** calibrar amb el mòbil inclinat (prop de la vertical els angles salten; apuntat com a shortcut a controls.js).
 - **Caiguda dels avions:** la calcula el client (scene.js, des de l'última velocitat, amb gravetat i barrina, màx. 4 s); ignora la posició que envia el servidor per als morts. Ho veuen pantalla i mòbil.
 - **Silenci recordat:** pantalla "ac_muted", mòbil "ales:mut".
+- **Bucle del servidor:** setTimeout amb horari fix (setInterval a Windows donava 21-24 ticks/s); si el retard passa de 200 ms es reinicia l'horari.
+- **Modes:** rei sense tempesta, temps a la zona acumulat per jugador, reaparició amb 2 càrregues i bonus de pont nou; equips amb un sol equip connectat acaba com la clàssica; a caos l'escut segueix absorbint un tret; game:end també emet lobby.
+- **Biomes:** la llavor tria el bioma (cendra ~40%, la resta ~15% cadascun) i canvia les proporcions del decor i el relleu (volcà més abrupte, desert més suau, ruines amb 45-60 elements).
+- **Mòbil:** ajust automàtic de rendiment (pixelRatio 1,5 → 1,2 → 1 i després boira a 250) si baixa de 28 fps durant 3 s; camera.far es queda a 350 per no tallar l'esfera del cel. Sense HUD de modes ni so al mòbil (no ha donat temps).

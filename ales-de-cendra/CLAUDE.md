@@ -58,6 +58,7 @@ servidor->sala      round:end {winner, scores}    game:end {winner, scores}
 ```
 - Números del state amb 1 decimal; angles (yaw, pitch, roll) amb 2. s = "lobby"|"countdown"|"playing"|"round_end"|"game_over". alive: 1/0 (els clients accepten també true/false).
 - flags (bits): 1 crema, 2 escut, 4 turbo, 8 tret triple, 16 apagant, 32 invulnerable. ext = càrregues d'extintor.
+- Modes (server/modes.js): classica, equips (A = posicions parelles, B = senars; sense foc amic; round:end/game:end porten team:"A"|"B"|null), rei (state.h = [cx, 65, cz, 30], zona de y=40 a 90 que es mou cada 20 s; 1 punt/s si hi ets sol; reaparició als 3 s; primer a 30), caos (un tret tomba, anells cada 4 s, màx. 6). Mode desconegut = classica. h només s'envia en mode rei.
 - r: anells vius (id numèric); type = "escut"|"turbo"|"triple"|"extintor". z: tempesta (null si encara no s'ha activat).
 - k: baixes d'aquest tick (killer = id o null). sc: només quan canvien els punts. scores = {id: punts}. winner = id o null.
 - Events:

@@ -243,7 +243,34 @@
     return b.map(function (q, i) { return pb ? [lerp(pb[i][0], q[0], k), lerp(pb[i][1], q[1], k), lerp(pb[i][2], q[2], k)] : q; });
   }
 
-  function frame() {
+  // Rendiment: ?fps=1 mostra el comptador; si la mitjana baixa de 28 fps durant 3 s,
+  // pixelRatio 1,5 -> 1,2 -> 1 i després boira més a prop (fog.far 250; camera.far es queda: el cel hi penja)
+  var FPS = QS.get('fps') === '1', fpsEl = null, ticks = [], lowSince = 0, lastT = 0, shownT = 0, since = 0;
+  if (FPS) {
+    fpsEl = document.createElement('div');
+    fpsEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9;font:600 12px Inter,sans-serif;color:#ffcc33;text-shadow:0 1px 2px #000;pointer-events:none';
+    document.body.appendChild(fpsEl);
+  }
+  function perf(now) {
+    var dt = now - lastT; lastT = now;
+    if (dt > 250) { ticks = []; lowSince = 0; since = now; return; } // pausa o pestanya amagada: no compta
+    ticks.push(now);
+    while (ticks[0] < now - 1000) ticks.shift();
+    var fps = ticks.length, full = now - since > 1000; // finestra d'1 s plena (també a fps molt baixos)
+    if (fpsEl && now - shownT > 500) { shownT = now; fpsEl.textContent = fps + ' fps · ' + world.renderer.getPixelRatio() + 'x · boira ' + (world.scene.fog ? world.scene.fog.far : '-'); }
+    if (!full) return;
+    if (fps >= 28) { lowSince = 0; return; }
+    if (!lowSince) lowSince = now;
+    else if (now - lowSince > 3000) { degrade(); lowSince = 0; ticks = []; since = now; }
+  }
+  function degrade() {
+    var r = world.renderer, pr = r.getPixelRatio();
+    if (pr > 1.21) { r.setPixelRatio(1.2); world.resize(); }
+    else if (pr > 1) { r.setPixelRatio(1); world.resize(); }
+    else if (world.scene.fog && world.scene.fog.far > 250) world.scene.fog.far = 250;
+  }
+
+  function frame(now) {
     requestAnimationFrame(frame);
     if (!playing || !cur) return;
     var k = Math.min(1, (Date.now() - curAt) / gap), planes = planesAt(k), byId = {};
@@ -283,9 +310,12 @@
     world.updatePlanes(planes);
     world.updateBullets(bulletsAt(k));
     world.updateRings(cur.r || []);
+    if (world.updateStorm) world.updateStorm(cur.z || null); // cilindre de la tempesta
+    if (world.updateZone) world.updateZone(cur.h || null); // zona del mode rei
     placeCamera(mine, byId);
     drawArrows(flying ? planes : []);
     world.render();
+    perf(now || performance.now());
   }
 
   function placeCamera(mine, byId) {
@@ -392,7 +422,7 @@
         var a = el * 0.35 + i * Math.PI, r = 90 + i * 30;
         rows.push([id, 200 + Math.cos(a) * r, 60 + i * 15, 200 + Math.sin(a) * r, a + Math.PI / 2, 0, 0.5, 1, 0, 2]);
       });
-      onState({ t: Date.now(), s: s, p: rows, b: bullets.map(function (b) { return [b.x, b.y, b.z]; }), r: [], z: null, k: [] });
+      onState({ t: Date.now(), s: s, p: rows, b: bullets.map(function (b) { return [b.x, b.y, b.z]; }), r: [], z: el > 4 ? [200, 200, 150] : null, k: [] }); // tempesta de prova
     }, 1000 / 30);
   }
 })();

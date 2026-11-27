@@ -56,6 +56,12 @@
     .keys { font-size: 13px; opacity: .6; margin: 10px 0 0; }
     #feed { position: absolute; top: 16px; right: 16px; display: grid; gap: 6px; justify-items: end; pointer-events: none; }
     #feed div { background: rgba(20,22,26,.75); border-radius: 6px; padding: 6px 12px; font-size: 18px; font-weight: 600; }
+    #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 24px; }
+    #modes button { text-align: left; background: #1f2227; color: #e9e6dc; border: 3px solid transparent; border-radius: 6px; padding: 10px 14px; font-size: 22px; cursor: pointer; }
+    #modes button span { display: block; font-family: 'Inter', sans-serif; font-size: 14px; opacity: .7; margin-top: 4px; }
+    #modes button.on { border-color: #ffcc33; color: #ffcc33; }
+    #biome { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); pointer-events: none; font-family: 'Russo One', sans-serif;
+      font-size: 20px; letter-spacing: 3px; color: #f4f1e6; text-shadow: 0 2px 0 #000, 0 0 10px rgba(0,0,0,.8); }
     #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
       font-family: 'Russo One', sans-serif; font-size: 96px; color: #ffcc33; text-align: center; text-shadow: 0 4px 0 #000, 0 0 24px rgba(0,0,0,.8); }
     #final { position: absolute; inset: 0; background: rgba(20,22,26,.9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
@@ -78,6 +84,12 @@
     <div>
       <h2>Pilots</h2>
       <ul id="players" class="list"></ul>
+      <div id="modes">
+        <button type="button" data-mode="classica">Clàssica<span>L'últim avió en l'aire guanya la ronda</span></button>
+        <button type="button" data-mode="equips">Equips<span>Dos equips; abat els rivals, no els companys</span></button>
+        <button type="button" data-mode="rei">Rei del cel<span>Queda't sol a la zona daurada; 30 punts</span></button>
+        <button type="button" data-mode="caos">Caos<span>Un tret abat i plouen power-ups</span></button>
+      </div>
       <button id="start" class="big" disabled>Començar</button>
       <p class="hint" id="hint">Calen 2 pilots connectats</p>
     </div>
@@ -93,6 +105,7 @@
       <p class="keys">1-8: segueix un avió · 0: vista general</p>
     </aside>
     <div id="feed"></div>
+    <div id="biome"></div>
     <div id="banner"></div>
     <div id="final" class="hidden">
       <p class="label">Guanya la partida</p>

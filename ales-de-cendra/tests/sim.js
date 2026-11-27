@@ -482,6 +482,102 @@ function unitTests() {
     assert.ok(events('crash').some((e) => e.victim === 'u2' && e.cause === 'tempesta'));
   }]);
 
+  // --- Onada 4: modes (funcions pures de modes.js) i biomes ---
+  const MODES = require('../server/modes');
+  const pRoom = (mode, n = 4) => ({ mode, players: Array.from({ length: n }, (_, i) => ({ id: `u${i + 1}`, score: 0 })) });
+  const pl = (id, alive = true, o = {}) => ({ id, alive, x: 200, y: 60, z: 200, ...o });
+
+  tests.push(['biomes: la llavor tria el bioma (cendra el més probable) i canvia el decor', async () => {
+    const count = {};
+    for (let s = 1; s <= 300; s++) count[TERRAIN.generate(s).biome] = (count[TERRAIN.generate(s).biome] || 0) + 1;
+    assert.deepStrictEqual(Object.keys(count).sort(), ['cendra', 'desert', 'neu', 'ruines', 'volca']);
+    assert.ok(Object.values(count).every((c) => c <= count.cendra), JSON.stringify(count));
+    const decorOf = (b) => { for (let s = 1; ; s++) { const t = TERRAIN.generate(s); if (t.biome === b) return t.decor.map((d) => d[0]); } };
+    const share = (b, type) => decorOf(b).filter((d) => d === type).length / decorOf(b).length;
+    assert.ok(share('desert', 'carcassa') > share('desert', 'arbre'));
+    assert.ok(share('volca', 'fum') > share('volca', 'arbre'));
+  }]);
+
+  tests.push(['modes: classica i caos acaben amb l\'últim viu; rei no té fi de ronda', async () => {
+    assert.strictEqual(MODES.roundResult(pRoom('classica'), [pl('u1'), pl('u2')]), null);
+    assert.deepStrictEqual(MODES.roundResult(pRoom('classica'), [pl('u1', false), pl('u2')]), { winner: 'u2', scorers: ['u2'] });
+    assert.deepStrictEqual(MODES.roundResult(pRoom(undefined), [pl('u1', false), pl('u2', false)]), { winner: null, scorers: [] });
+    assert.ok(MODES.get(pRoom('caos')).oneHit && MODES.get(pRoom('caos')).ringEvery === 4 && MODES.get(pRoom('caos')).ringMax === 6);
+    assert.strictEqual(MODES.roundResult(pRoom('rei'), [pl('u1', false), pl('u2', false)]), null);
+  }]);
+
+  tests.push(['modes: equips A parells / B senars, sense foc amic, guanya l\'equip amb avions en l\'aire', async () => {
+    const room = pRoom('equips');
+    assert.deepStrictEqual(['u1', 'u2', 'u3', 'u4'].map((id) => MODES.team(room, id)), ['A', 'B', 'A', 'B']);
+    assert.ok(MODES.friendly(room, 'u1', 'u3') && !MODES.friendly(room, 'u1', 'u2'));
+    assert.ok(!MODES.friendly(pRoom('classica'), 'u1', 'u3'));
+    assert.strictEqual(MODES.roundResult(room, [pl('u1'), pl('u2'), pl('u3', false), pl('u4')]), null);
+    const r = MODES.roundResult(room, [pl('u1', false), pl('u2', false), pl('u3'), pl('u4', false)]);
+    assert.deepStrictEqual(r, { winner: 'u3', team: 'A', scorers: ['u1', 'u3'] });
+  }]);
+
+  tests.push(['modes: rei suma 1 punt per segon només si hi ets sol, i la zona es mou cada 20 s', async () => {
+    const room = pRoom('rei', 2);
+    const g = { king: { x: 200, z: 200, t: 20 }, planes: [pl('u1', true, { y: 60 }), pl('u2', true, { x: 100 })] };
+    let changed = 0;
+    for (let i = 0; i < 60; i++) changed += MODES.kingTick(room, g, 1 / 30);
+    assert.strictEqual(room.players[0].score, 2);
+    assert.strictEqual(changed, 2);
+    g.planes[1].x = 205; // ara n'hi ha dos: ningú no suma
+    for (let i = 0; i < 60; i++) MODES.kingTick(room, g, 1 / 30);
+    assert.strictEqual(room.players[0].score, 2);
+    g.planes[1].y = 95; // per sobre del cilindre (40-90): ja no compta
+    for (let i = 0; i < 31; i++) MODES.kingTick(room, g, 1 / 30);
+    assert.strictEqual(room.players[0].score, 3);
+    g.king.t = 0.01;
+    MODES.kingTick(room, g, 1 / 30);
+    assert.strictEqual(g.king.t, 20);
+    const k = MODES.newKing();
+    assert.ok(Math.abs(k.x - 200) <= 80 && Math.abs(k.z - 200) <= 80);
+    assert.deepStrictEqual(MODES.kingState({ x: 150, z: 210, t: 5 }), [150, 65, 210, 30]);
+  }]);
+
+
+  // Modes connectats a game.js
+  function modeRoom(mode, n) {
+    const room = unitRoom(n);
+    room.mode = mode;
+    room.game.mode = MODES.get(room);
+    if (!room.game.mode.rounds) room.game.king = MODES.newKing();
+    room.game.playT = 3;
+    log.length = 0;
+    return room;
+  }
+  tests.push(['game amb modes: caos tomba amb un tret; equips sense foc amic i round:end amb team; rei reapareix i acaba a 30', async () => {
+    let room = modeRoom('caos', 3);
+    place(room, 'u1', { x: 100, y: 60, z: 100, yaw: 0 }); place(room, 'u2', { x: 100, y: 60, z: 300, yaw: 0 }); place(room, 'u3', { x: 100, y: 60, z: 200, yaw: 0 });
+    shoot(room);
+    run(room, DT);
+    assert.strictEqual(plane(room, 'u1').alive, false);
+    room = modeRoom('equips', 4);
+    ['u1', 'u2', 'u3', 'u4'].forEach((id, i) => place(room, id, { x: 100, y: 60, z: 60 + 80 * i, yaw: 0 }));
+    shoot(room, 'u3', 'u1'); // company: no fa mal
+    run(room, DT);
+    assert.ok(plane(room, 'u1').alive && plane(room, 'u1').burning === 0);
+    plane(room, 'u2').alive = false; plane(room, 'u4').alive = false;
+    run(room, DT);
+    assert.deepStrictEqual(log.find(([ev]) => ev === 'round:end')[1], { winner: 'u1', scores: { u1: 1, u2: 0, u3: 1, u4: 0 }, team: 'A' });
+    room = modeRoom('rei', 2);
+    place(room, 'u1', { x: 100, y: 60, z: 100, yaw: 0 }); place(room, 'u2', { x: 100, y: 60, z: 300, yaw: 0 });
+    plane(room, 'u2').alive = false; plane(room, 'u2').respawn = 3;
+    run(room, 3.1);
+    assert.strictEqual(room.state, 'playing');
+    assert.ok(plane(room, 'u2').alive && (flags(room, 'u2') & 32));
+    assert.ok(Array.isArray(game.snapshot(room).h) && game.snapshot(room).z === null);
+    room.players[0].score = 29;
+    const k = room.game.king;
+    place(room, 'u1', { x: k.x - 20, y: 65, z: k.z, yaw: 0 }); // travessa la zona (radi 30) en 1 s place(room, 'u2', { x: 100, y: 60, z: 300, yaw: 0 });
+    k.t = 99;
+    run(room, 1.1);
+    assert.strictEqual(room.state, 'game_over');
+    assert.strictEqual(log.find(([ev]) => ev === 'game:end')[1].winner, 'u1');
+  }]);
+
   return tests;
 }
 

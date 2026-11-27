@@ -47,7 +47,7 @@
     if (window.QRCode) new QRCode($(id), { text: PLAY_URL + '?code=' + code, width: size, height: size });
   }
 
-  socket.on('lobby', function (msg) { renderLobby(msg.players || []); });
+  socket.on('lobby', function (msg) { if (msg.mode) gameMode = msg.mode; renderLobby(msg.players || []); });
 
   // Fila de jugador: color, nom i punts (gris si desconnectat)
   function playerRow(p, ptsText) {
@@ -100,7 +100,17 @@
   }
 
   // Els clics són gestos d'usuari: hi creem/reprenem l'AudioContext
-  $('start').onclick = function () { audio(); socket.emit('game:start', { mode: 'classica' }); };
+  $('start').onclick = function () { audio(); socket.emit('game:start', { mode: mode }); };
+
+  // Selector de mode (botons a l'HTML amb data-mode); ?mode=X el preselecciona
+  var mode = (location.search.match(/[?&]mode=(\w+)/) || [])[1] || 'classica', gameMode = mode;
+  function paintModes() {
+    [].forEach.call(document.querySelectorAll('#modes button'), function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+  }
+  [].forEach.call(document.querySelectorAll('#modes button'), function (b) {
+    b.onclick = function () { mode = b.dataset.mode; paintModes(); };
+  });
+  paintModes();
   $('restart').onclick = function () { audio(); socket.emit('game:restart', {}); };
 
   function showLobby() {
@@ -120,6 +130,8 @@
     map = m;
     prev = cur = null; // ronda nova: no interpolem des de les posicions velles
     if (world) world.setMap(m);
+    $('biome').textContent = (world ? world.biome.nom : '') + (gameMode === 'caos' ? ' · CAOS' : '');
+    if (gameMode === 'caos') roundMsg = { text: 'CAOS', until: performance.now() + 2500 };
     $('final').classList.add('hidden');
     showGame();
   });
@@ -154,7 +166,8 @@
 
   socket.on('round:end', function (msg) {
     applyScores(msg.scores);
-    roundMsg = { text: msg.winner == null ? 'Empat' : nameOf(msg.winner) + ' guanya la ronda', until: performance.now() + 3000 };
+    var txt = msg.team ? "Guanya l'equip " + msg.team : msg.winner == null ? 'Empat' : nameOf(msg.winner) + ' guanya la ronda';
+    roundMsg = { text: txt, until: performance.now() + 3000 };
     fanfare([523, 659, 784]);
   });
   socket.on('game:end', function (msg) {
@@ -288,6 +301,7 @@
     }));
     world.updateRings(cur.r);
     world.updateStorm(cur.z || null);
+    world.updateZone(cur.h || null);
     drawBooms(now);
     updateCamera(now);
     world.render();
@@ -382,13 +396,17 @@
       return { id: 'p' + (i + 1), name: n, color: AC_COLORS.planes[i], score: 0, connected: true };
     });
     function fire(name, data) { if (h[name]) h[name](data); }
-    function lobby() { fire('lobby', { players: fp.map(function (p) { return Object.assign({}, p); }), mode: 'classica' }); }
+    var fakeMode = (location.search.match(/[?&]mode=(\w+)/) || [])[1] || 'classica';
+    var wantBiome = (location.search.match(/[?&]biome=(\w+)/) || [])[1];
+    function lobby() { fire('lobby', { players: fp.map(function (p) { return Object.assign({}, p); }), mode: fakeMode }); }
     var r1 = function (v) { return Math.round(v * 10) / 10; }, r2 = function (v) { return Math.round(v * 100) / 100; };
 
     // Una ronda: countdown 3 s, playing 12 s, round_end 3 s
     function round() {
       clearInterval(timer);
       var s0 = seed++, t = window.TERRAIN ? TERRAIN.generate(s0) : { biome: 'cendra', bridges: [] };
+      // ?biome=X: busca una llavor d'aquest bioma (màx. 500 intents)
+      for (var tries = 0; wantBiome && window.TERRAIN && t.biome !== wantBiome && tries < 500; tries++) t = TERRAIN.generate(s0 = seed++);
       fire('map', { seed: s0, biome: t.biome, size: 400, res: 64, bridges: t.bridges, rings: [] });
       var t0 = performance.now(), ended = false, next = 0;
       var winner = Math.random() < 0.15 ? null : fp[Math.floor(Math.random() * 2)].id;
@@ -442,7 +460,8 @@
         }
         // Tempesta des dels 2 s: es tanca de radi 220 a 60
         var z = tp > 2 ? [200, 200, r1(Math.max(60, 220 - (tp - 2) * 15))] : null;
-        fire('state', { t: Math.round(tt * 1000), s: s, p: p, b: b, r: s === 'playing' ? ringsAt(tp) : [], z: z, k: k });
+        fire('state', { t: Math.round(tt * 1000), s: s, p: p, b: b, r: s === 'playing' ? ringsAt(tp) : [], z: z, k: k,
+          h: fakeMode === 'rei' ? [r1(200 + Math.cos(tp / 5) * 60), 65, r1(200 + Math.sin(tp / 5) * 60), 30] : null });
         if (s === 'round_end' && !ended) {
           ended = true;
           var w = fp.find(function (pl) { return pl.id === winner; });

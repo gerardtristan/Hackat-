@@ -1,6 +1,7 @@
 // Bucle de joc: vol, bales, col·lisions i rondes. Temps simulat (step amb dt) perquè els tests puguin avançar-lo a mà.
-// io és el namespace "/ales": només fem servir io.to(code).emit(...)
+// io és el namespace "/ales": només fem servir io.to(code).emit(...). Les regles de cada mode són a modes.js
 const TERRAIN = require('../public/shared/terrain');
+const MODES = require('./modes');
 
 const DEG = Math.PI / 180;
 const SPEED = 40;              // u/s
@@ -17,14 +18,13 @@ const BULLET_LIFE = 1.5;
 const FIRE_EVERY = 0.2;        // 5 trets/s
 const MUZZLE = 4;
 const PHASE = 3;               // s de countdown i de round_end
-const INVULN = 3;              // s d'invulnerabilitat des de l'inici de playing
-const WIN_SCORE = 5;
+const INVULN = 3;              // s d'invulnerabilitat des de l'inici de playing (i en reaparèixer)
 const C = 200, SPAWN_R = 120, SPAWN_Y = 60;
 const BURN = 5;                // s cremant abans de caure
 const EXT_TIME = 2.5;          // s apagant
 const EXT_SPEED = 0.4;         // velocitat mentre apaga
 const EXT_START = 2;           // càrregues per ronda
-const RING_EVERY = 12, RING_MAX = 3, RING_R = 6;
+const RING_R = 6;
 const RING_TYPES = ['escut', 'turbo', 'triple', 'extintor'];
 const TURBO = 3, TURBO_X = 1.6, TRIPLE = 8, TRIPLE_ANG = 8 * DEG;
 const STORM_AT = 60, STORM_TIME = 45, STORM_FROM = 290, STORM_TO = 60;
@@ -45,24 +45,34 @@ function start(io, room) {
   stop(room);
   room.game = { t: 0, timer: 0, playT: 0, interval: null, planes: [], bullets: [], k: [], scChanged: false, round: 0, map: null, terrain: null };
   if (!newRound(io, room)) return; // newRound emet el map
-  let last = Date.now();
-  room.game.interval = setInterval(() => {
-    // dt real: a Windows setInterval de 33 ms va a ~50 ms (màx. 0,1 s perquè res travessi res)
+  // setTimeout amb horari fix: a Windows setInterval(33 ms) només dona 21-24 ticks/s
+  const g = room.game, TICK = 1000 / 30;
+  let last = Date.now(), next = last + TICK;
+  g.running = true;
+  const loop = () => {
+    if (room.game !== g || !g.running) return; // aturat o partida nova
+    // dt real (màx. 0,1 s perquè res travessi res)
     const now = Date.now(), dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     try {
       step(io, room, dt);
-      if (!room.game) return;
       emit(io, room, 'state', snapshot(room));
-      room.game.k = [];
-      room.game.scChanged = false;
+      g.k = [];
+      g.scChanged = false;
     } catch (e) { console.error(`[${room.code}] error al tick:`, e); } // una excepció aquí tombaria tot el servidor
-  }, 1000 / 30);
+    if (!g.running) return; // toLobby dins de step
+    next += TICK;
+    if (Date.now() - next > 200) next = Date.now(); // massa retard acumulat: no recuperar a ràfegues
+    g.interval = setTimeout(loop, Math.max(0, next - Date.now()));
+  };
+  g.interval = setTimeout(loop, TICK);
 }
 
 function stop(room) {
-  if (room.game?.interval) clearInterval(room.game.interval);
-  if (room.game) room.game.interval = null;
+  if (!room.game) return;
+  clearTimeout(room.game.interval);
+  room.game.interval = null;
+  room.game.running = false;
 }
 
 // Torna a la sala d'espera: els clients només canvien de vista amb un state en "lobby"
@@ -73,33 +83,35 @@ function toLobby(io, room) {
   emit(io, room, 'state', snapshot(room));
 }
 
+// Avió nou al cercle de sortida (angle a), mirant en tangent (tots giren en el mateix sentit)
+function makePlane(g, id, a) {
+  const x = C + SPAWN_R * Math.cos(a), z = C + SPAWN_R * Math.sin(a);
+  const y = Math.max(SPAWN_Y, TERRAIN.heightAt(g.terrain, x, z) + 20);
+  // burning = s de foc que queden; extT = s d'apagar; inv = s d'invulnerabilitat pròpia (reaparició); bridges = ponts ja aprofitats
+  return { id, x, y, z, yaw: wrap(a + Math.PI / 2), pitch: 0, roll: 0, alive: true, cool: 0, inv: 0, respawn: 0,
+    burning: 0, burnBy: null, burnCause: 'foc', ext: EXT_START, extT: 0, shield: false, turbo: 0, triple: 0, bridges: new Set() };
+}
+
 function newRound(io, room) {
   const ready = room.players.filter((p) => p.connected);
   if (ready.length < 2) {
     toLobby(io, room);
     return false;
   }
-  ready.forEach((p) => (p.waiting = false));
+  ready.forEach((p) => { p.waiting = false; p.extPressed = false; });
   const g = room.game;
+  g.mode = MODES.get(room);
   g.round++;
   g.terrain = TERRAIN.generate(Date.now() + g.round);
   const { seed, biome, size, res, bridges } = g.terrain;
   g.map = { seed, biome, size, res, bridges, rings: [] };
-  // Cercle al voltant del centre, mirant en tangent (tots giren en el mateix sentit)
-  g.planes = ready.map((p, i) => {
-    const a = (2 * Math.PI * i) / ready.length;
-    const x = C + SPAWN_R * Math.cos(a), z = C + SPAWN_R * Math.sin(a);
-    const y = Math.max(SPAWN_Y, TERRAIN.heightAt(g.terrain, x, z) + 20);
-    p.extPressed = false;
-    // burning = s de foc que queden; extT = s d'apagar que queden; bridges = ponts ja aprofitats aquesta ronda
-    return { id: p.id, x, y, z, yaw: wrap(a + Math.PI / 2), pitch: 0, roll: 0, alive: true, cool: 0,
-      burning: 0, burnBy: null, burnCause: 'foc', ext: EXT_START, extT: 0, shield: false, turbo: 0, triple: 0, bridges: new Set() };
-  });
+  g.planes = ready.map((p, i) => makePlane(g, p.id, (2 * Math.PI * i) / ready.length));
   g.bullets = [];
   g.rings = [];
-  g.ringT = RING_EVERY; // s fins al proper anell
+  g.ringT = g.mode.ringEvery; // s fins al proper anell
   g.ringN = g.ringN || 0;
   g.zone = null;
+  g.king = g.mode.rounds ? null : MODES.newKing();
   g.playT = 0;
   room.state = 'countdown';
   g.timer = PHASE;
@@ -107,16 +119,22 @@ function newRound(io, room) {
   return true;
 }
 
+// Avió fora de combat; si el mode té reaparició, compta enrere
+function down(room, plane) {
+  plane.alive = false;
+  plane.respawn = room.game.mode.respawn;
+}
+
 // Avió destruït sense ningú a qui atribuir-ho
 function crash(io, room, plane, cause) {
-  plane.alive = false;
+  down(room, plane);
   room.game.k.push([null, plane.id]);
   event(io, room, { t: 'crash', victim: plane.id, cause });
 }
 
 // Tombat per un jugador
 function kill(io, room, plane, by) {
-  plane.alive = false;
+  down(room, plane);
   room.game.k.push([by, plane.id]);
   event(io, room, { t: 'kill', victim: plane.id, by });
 }
@@ -128,14 +146,14 @@ function ignite(io, room, plane, by, cause = 'foc') {
   event(io, room, { t: 'burn', victim: plane.id, by });
 }
 
-// Impacte de bala: l'escut l'absorbeix; si no, el primer encén i el segon (mentre crema) tomba
+// Impacte de bala: l'escut l'absorbeix; si no, el primer encén i el segon (mentre crema) tomba. Caos: tomba de cop
 function damage(io, room, plane, by) {
   if (plane.shield) {
     plane.shield = false;
     return event(io, room, { t: 'hit', victim: plane.id, by, shield: true });
   }
   event(io, room, { t: 'hit', victim: plane.id, by, shield: false });
-  if (plane.burning > 0) kill(io, room, plane, by);
+  if (room.game.mode.oneHit || plane.burning > 0) kill(io, room, plane, by);
   else ignite(io, room, plane, by);
 }
 
@@ -164,15 +182,27 @@ function playerLeft(io, room, player) {
 
 function checkRoundEnd(io, room) {
   if (room.state !== 'playing') return;
-  const alive = room.game.planes.filter((p) => p.alive);
-  if (alive.length > 1) return;
-  const winner = alive[0]?.id ?? null;
-  const wp = room.players.find((p) => p.id === winner);
-  if (wp) { wp.score++; room.game.scChanged = true; }
-  emit(io, room, 'round:end', { winner, scores: scores(room) });
+  const res = MODES.roundResult(room, room.game.planes);
+  if (!res) return;
+  for (const p of room.players) if (res.scorers.includes(p.id)) { p.score++; room.game.scChanged = true; }
+  const end = { winner: res.winner, scores: scores(room) };
+  if ('team' in res) end.team = res.team;
+  emit(io, room, 'round:end', end);
   emitLobby(io, room);
   room.state = 'round_end';
   room.game.timer = PHASE;
+}
+
+// Fi de partida: primer jugador amb winScore punts (en equips, també l'equip)
+function checkGameOver(io, room) {
+  const champ = room.players.find((p) => p.score >= room.game.mode.winScore);
+  if (!champ) return false;
+  room.state = 'game_over';
+  const end = { winner: champ.id, scores: scores(room) };
+  if (room.game.mode.teams) end.team = MODES.team(room, champ.id);
+  emit(io, room, 'game:end', end);
+  emitLobby(io, room);
+  return true;
 }
 
 // Distància² del punt c al segment a-b (bales ràpides: no travessen l'avió entre dos ticks)
@@ -193,25 +223,31 @@ function step(io, room, dt) {
     g.timer -= dt;
     if (g.timer > 1e-9) return;
     if (room.state === 'countdown') { room.state = 'playing'; return; }
-    const champ = room.players.find((p) => p.score >= WIN_SCORE);
-    if (champ) {
-      room.state = 'game_over';
-      emit(io, room, 'game:end', { winner: champ.id, scores: scores(room) });
-    } else newRound(io, room);
+    if (!checkGameOver(io, room)) newRound(io, room);
     return;
   }
   if (room.state !== 'playing') return;
   g.playT += dt;
-  const T = g.terrain;
+  const T = g.terrain, M = g.mode;
   const players = new Map(room.players.map((p) => [p.id, p]));
 
+  // Reaparició (rei): als 3 s de caure, si el jugador és connectat; qui entra a mitja partida també hi surt
+  if (M.respawn) {
+    for (const pl of room.players) if (pl.connected && !g.planes.some((p) => p.id === pl.id)) g.planes.push({ id: pl.id, alive: false, respawn: 0 });
+    g.planes.forEach((p, i) => {
+      if (p.alive || (p.respawn -= dt) > 0 || !players.get(p.id)?.connected) return;
+      g.planes[i] = Object.assign(makePlane(g, p.id, Math.random() * 2 * Math.PI), { inv: INVULN });
+      players.get(p.id).waiting = false;
+    });
+  }
+
   // Tempesta: als 60 s es tanca de 290 a 60 en 45 s
-  if (g.playT >= STORM_AT) g.zone = [C, C, STORM_FROM - (STORM_FROM - STORM_TO) * Math.min(1, (g.playT - STORM_AT) / STORM_TIME)];
-  // Anells: un cada 12 s, màxim 3 vius
+  if (M.storm && g.playT >= STORM_AT) g.zone = [C, C, STORM_FROM - (STORM_FROM - STORM_TO) * Math.min(1, (g.playT - STORM_AT) / STORM_TIME)];
+  // Anells: un cada ringEvery s, màxim ringMax vius
   g.ringT -= dt;
   if (g.ringT <= 0) {
-    g.ringT += RING_EVERY;
-    if (g.rings.length < RING_MAX) spawnRing(g);
+    g.ringT += M.ringEvery;
+    if (g.rings.length < M.ringMax) spawnRing(g);
   }
 
   // Vol arcade
@@ -252,6 +288,7 @@ function step(io, room, dt) {
     }
     p.turbo = Math.max(0, p.turbo - dt);
     p.triple = Math.max(0, p.triple - dt);
+    p.inv = Math.max(0, p.inv - dt);
   }
 
   // Xocs amb el terreny i els ponts; passar per sota d'un pont = power-up (un cop per pont i ronda)
@@ -291,14 +328,14 @@ function step(io, room, dt) {
     if (g.zone && (p.x - C) ** 2 + (p.z - C) ** 2 > g.zone[2] ** 2) ignite(io, room, p, null, 'tempesta');
   }
 
-  // Bales: moure, caducar, xocar amb terra/ponts i amb avions (segment del tick contra esfera)
+  // Bales: moure, caducar, xocar amb terra/ponts i amb avions (segment del tick contra esfera); companys d'equip no
   for (const b of g.bullets) {
     const from = [b.x, b.y, b.z];
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
     b.age += dt;
     if (b.age > BULLET_LIFE || b.y < TERRAIN.heightAt(T, b.x, b.z) || TERRAIN.bridgeHit(T, b.x, b.y, b.z, 0)) { b.dead = true; continue; }
     for (const p of g.planes) {
-      if (!p.alive || p.id === b.owner || g.playT < INVULN) continue;
+      if (!p.alive || p.id === b.owner || g.playT < INVULN || p.inv > 0 || MODES.friendly(room, b.owner, p.id)) continue;
       if (segDist2(from, [b.x, b.y, b.z], [p.x, p.y, p.z]) < R * R) {
         b.dead = true;
         damage(io, room, p, b.owner);
@@ -325,23 +362,30 @@ function step(io, room, dt) {
     else crash(io, room, p, p.burnCause);
   }
 
+  // Rei: punts per estar sol a la zona; sense rondes, la partida s'acaba en arribar a winScore
+  if (g.king) {
+    if (MODES.kingTick(room, g, dt)) g.scChanged = true;
+    checkGameOver(io, room);
+  }
   checkRoundEnd(io, room);
 }
 
 function snapshot(room) {
   const g = room.game || { t: 0, planes: [], bullets: [], k: [] };
-  const invuln = room.state === 'countdown' || (room.state === 'playing' && g.playT < INVULN);
+  const inv0 = room.state === 'countdown' || (room.state === 'playing' && g.playT < INVULN);
   const s = {
     t: r2(g.t),
     s: room.state,
-    p: g.planes.map((p) => [p.id, r1(p.x), r1(p.y), r1(p.z), r2(p.yaw), r2(p.pitch), r2(p.roll), p.alive ? 1 : 0,
+    // Al rei, un avió esperant la reaparició pot no tenir posició encara: no s'envia
+    p: g.planes.filter((p) => p.x !== undefined).map((p) => [p.id, r1(p.x), r1(p.y), r1(p.z), r2(p.yaw), r2(p.pitch), r2(p.roll), p.alive ? 1 : 0,
       p.alive ? (p.burning > 0 ? F_BURN : 0) | (p.shield ? F_SHIELD : 0) | (p.turbo > 0 ? F_TURBO : 0) |
-        (p.triple > 0 ? F_TRIPLE : 0) | (p.extT > 0 ? F_EXT : 0) | (invuln ? F_INVULN : 0) : 0, p.ext]),
+        (p.triple > 0 ? F_TRIPLE : 0) | (p.extT > 0 ? F_EXT : 0) | (inv0 || p.inv > 0 ? F_INVULN : 0) : 0, p.ext]),
     b: g.bullets.map((b) => [r1(b.x), r1(b.y), r1(b.z)]),
     r: (g.rings || []).map((r) => [r.id, r1(r.x), r1(r.y), r1(r.z), r.type]),
     z: g.zone ? [C, C, r1(g.zone[2])] : null,
     k: g.k,
   };
+  if (g.king) s.h = MODES.kingState(g.king); // zona del rei: només en mode rei
   if (g.scChanged) s.sc = scores(room);
   return s;
 }
