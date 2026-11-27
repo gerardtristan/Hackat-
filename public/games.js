@@ -36,7 +36,7 @@ const GAMES = [
     id: 'ales',
     nom: 'Ales de Cendra',
     frase: 'Combat aeri al projector. El teu mòbil és la cabina.',
-    descripcio: 'Vola sobre un món de cendra en 3D i tomba els altres avions. Al mòbil veus la cabina en primera persona i pilotes inclinant-lo. El primer impacte t\'encén: apaga el foc amb l\'extintor o caus. Primer a 5, guanya.',
+    descripcio: 'Vola sobre un món de cendra en 3D i tomba els altres avions. Al mòbil veus la cabina en primera persona i pilotes inclinant-lo. El primer impacte t\'encén: apaga el foc amb l\'extintor o caus. Tria entre 4 modes: Clàssica, Equips, Rei del turó i Caos.',
     jugadors: '2–8 jugadors',
     accent: '#ff7a3d',
     screenUrl: '/ales/screen',
