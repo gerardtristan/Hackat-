@@ -72,6 +72,15 @@
     #fire { justify-self: center; width: min(140px, 40dvh); aspect-ratio: 1; padding: 0; border-radius: 50%; background: var(--me);
       color: #fff; font-size: 30px; text-shadow: 0 2px 0 rgba(0,0,0,.5); box-shadow: 0 6px 0 rgba(0,0,0,.4); }
     #fire.on { transform: translateY(4px) scale(.95); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
+    /* Vista 3D: canvas WebGL a pantalla completa darrere; el visor queda transparent amb només la retícula */
+    #gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
+    #gl.dead { filter: grayscale(1) brightness(.7); transition: filter 1s; }
+    #game.gl #scopeWrap { background: transparent; box-shadow: 0 0 0 3px var(--line), 0 0 0 100vmax rgba(0,0,0,.28); }
+    #game.gl #joy, #game.gl #fire { z-index: 1; position: relative; }
+    #game.gl #joy { background: rgba(29,32,38,.6); }
+    #game.gl #hud { z-index: 2; text-shadow: 0 1px 3px #000; }
+    #radar { position: absolute; z-index: 2; top: max(36px, calc(env(safe-area-inset-top) + 30px)); right: 16px;
+      width: 120px; height: 70px; border-radius: 6px; border: 2px solid var(--line); pointer-events: none; }
     #rotate { display: none; }
     @media (orientation: portrait) {
       #rotate { display: flex; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
@@ -112,6 +121,8 @@
 
   <!-- 3. Joc: joystick, periscopi i FOC -->
   <section id="game" hidden>
+    <canvas id="gl"></canvas>
+    <canvas id="radar" width="192" height="112" hidden></canvas>
     <div id="hud"><span id="hudName" class="big"></span><span><b id="hudScore">0</b> punts</span></div>
     <div id="joy"><div id="knob"></div></div>
     <div id="scopeWrap"><canvas id="scope" width="400" height="400"></canvas><div id="scopeMsg"></div></div>
@@ -122,6 +133,9 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/shared/colors.js"></script>
   <script src="/shared/draw.js"></script>
+  <script src="/shared/biomes.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/play/view3d.js"></script>
   <script src="/play/play.js"></script>
 </body>
 </html>

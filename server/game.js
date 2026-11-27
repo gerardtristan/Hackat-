@@ -16,20 +16,20 @@ const emit = (io, room, ev, data) => io.to(room.code).emit(ev, data);
 const event = (io, room, data) => emit(io, room, 'event', data);
 // require dins la funció: rooms.js ja requereix game.js
 const emitLobby = (io, room) => require('./rooms').emitLobby(io, room);
-const mapMsg = { w: MAP.W, h: MAP.H, tile: MAP.TILE, walls: MAP.walls };
+const T = MAP.TILE;
 
-function isWall(col, row) {
-  return MAP.walls[row]?.[col] !== '0'; // fora del mapa compta com a paret
+// Les col·lisions llegeixen sempre les parets del mapa de la ronda (room.game.map.walls)
+function isWall(walls, col, row) {
+  return walls[row]?.[col] !== '0'; // fora del mapa compta com a paret
 }
-function pointInWall(x, y) {
-  return isWall(Math.floor(x / MAP.TILE), Math.floor(y / MAP.TILE));
+function pointInWall(walls, x, y) {
+  return isWall(walls, Math.floor(x / T), Math.floor(y / T));
 }
 // Cercle (x,y,r) que toca alguna rajola de paret
-function circleHitsWall(x, y, r) {
-  const T = MAP.TILE;
+function circleHitsWall(walls, x, y, r) {
   for (let row = Math.floor((y - r) / T); row <= Math.floor((y + r) / T); row++) {
     for (let col = Math.floor((x - r) / T); col <= Math.floor((x + r) / T); col++) {
-      if (!isWall(col, row)) continue;
+      if (!isWall(walls, col, row)) continue;
       const dx = x - Math.max(col * T, Math.min(x, col * T + T));
       const dy = y - Math.max(row * T, Math.min(y, row * T + T));
       if (dx * dx + dy * dy < r * r) return true;
@@ -39,12 +39,12 @@ function circleHitsWall(x, y, r) {
 }
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const blocked = (room, tank, x, y) =>
-  circleHitsWall(x, y, R) ||
+  circleHitsWall(room.game.map.walls, x, y, R) ||
   room.game.tanks.some((o) => o !== tank && o.alive && dist2(o, { x, y }) < (2 * R) ** 2);
 
 function start(io, room) {
   stop(room);
-  room.game = { t: 0, timer: 0, interval: null, tanks: [], bullets: [] };
+  room.game = { t: 0, timer: 0, interval: null, tanks: [], bullets: [], round: 0, map: null };
   if (!newRound(io, room)) return; // newRound emet el map
   let last = Date.now();
   room.game.interval = setInterval(() => {
@@ -79,11 +79,13 @@ function newRound(io, room) {
   }
   ready.forEach((p) => (p.waiting = false));
   const g = room.game;
-  g.tanks = ready.map((p, i) => ({ id: p.id, ...MAP.spawns[i % MAP.spawns.length], alive: true }));
+  g.round++;
+  g.map = MAP.generate(Date.now() + g.round);
+  g.tanks = ready.map((p, i) => ({ id: p.id, ...g.map.spawns[i % g.map.spawns.length], alive: true }));
   g.bullets = [];
   room.state = 'countdown';
   g.timer = PHASE;
-  emit(io, room, 'map', mapMsg);
+  emit(io, room, 'map', MAP.toMessage(g.map));
   return true;
 }
 
@@ -150,7 +152,7 @@ function step(io, room, dt) {
     if (fired.has(tank.id) && g.bullets.filter((b) => b.owner === tank.id).length < MAX_BULLETS) {
       const c = Math.cos(tank.angle), s = Math.sin(tank.angle);
       // Canó enganxat a la paret: la bala naixeria dins la paret, no es dispara
-      if (!pointInWall(tank.x + c * 20, tank.y + s * 20)) g.bullets.push({ x: tank.x + c * 20, y: tank.y + s * 20, vx: c * BULLET_SPEED, vy: s * BULLET_SPEED, owner: tank.id, age: 0, bounces: 0 });
+      if (!pointInWall(g.map.walls, tank.x + c * 20, tank.y + s * 20)) g.bullets.push({ x: tank.x + c * 20, y: tank.y + s * 20, vx: c * BULLET_SPEED, vy: s * BULLET_SPEED, owner: tank.id, age: 0, bounces: 0 });
     }
   }
 
@@ -159,9 +161,9 @@ function step(io, room, dt) {
     b.age += dt;
     let hit = false; // a una cantonada reboten els dos eixos però compta com 1 rebot
     const nx = b.x + b.vx * dt;
-    if (pointInWall(nx, b.y)) { b.vx = -b.vx; hit = true; } else b.x = nx;
+    if (pointInWall(g.map.walls, nx, b.y)) { b.vx = -b.vx; hit = true; } else b.x = nx;
     const ny = b.y + b.vy * dt;
-    if (pointInWall(b.x, ny)) { b.vy = -b.vy; hit = true; } else b.y = ny;
+    if (pointInWall(g.map.walls, b.x, ny)) { b.vy = -b.vy; hit = true; } else b.y = ny;
     if (hit) b.bounces++;
     if (b.bounces > 1 || b.age > BULLET_LIFE) b.dead = true;
   }

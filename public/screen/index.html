@@ -52,6 +52,10 @@
     #score .pts { color: #ffcc33; font-family: 'Russo One', sans-serif; font-size: 26px; }
     #banner { position: absolute; top: 0; left: 0; right: 300px; bottom: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
       font-family: 'Russo One', sans-serif; font-size: 96px; color: #ffcc33; text-align: center; text-shadow: 0 4px 0 #000, 0 0 24px rgba(0,0,0,.8); }
+    /* Nom del bioma en començar la ronda (a sobre del 3-2-1) */
+    #biome { position: absolute; top: 18%; left: 0; right: 300px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s;
+      font-family: 'Russo One', sans-serif; font-size: 64px; letter-spacing: 6px; color: #f4f1e6; text-shadow: 0 3px 0 #000, 0 0 20px rgba(0,0,0,.8); }
+    #biome.on { opacity: 1; }
     #final { position: absolute; inset: 0; background: rgba(20,22,26,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
     #final .label { font-size: 32px; }
     #winner { font-family: 'Russo One', sans-serif; font-size: 140px; line-height: 1; text-align: center; }
@@ -85,6 +89,7 @@
       <ul id="score"></ul>
     </aside>
     <div id="banner"></div>
+    <div id="biome"></div>
     <div id="final" class="hidden">
       <p class="label">Guanya la partida</p>
       <div id="winner"></div>
@@ -96,6 +101,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="/shared/colors.js"></script>
   <script src="/shared/draw.js"></script>
+  <script src="/shared/biomes.js"></script>
   <script src="/screen/screen.js"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 // Sales en memòria: creació, entrada, reconnexió, espera i pont cap a game.js
+const { toMessage } = require('./map');
 const COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#ffe119', '#f58231', '#911eb4', '#42d4f4', '#f032e6'];
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // sense I ni O
 const MAX_PLAYERS = 8;
@@ -112,6 +113,8 @@ function attach(io) {
       socket.data.code = room.code;
       socket.join(room.code);
       socket.emit('join:ok', { id: player.id, color: player.color, waiting: player.waiting });
+      // Mapa de la ronda en curs: qui entra o es reconnecta a mitja partida no té les parets actuals
+      if (room.game?.map) socket.emit('map', toMessage(room.game.map));
       emitLobby(io, room);
     });
 

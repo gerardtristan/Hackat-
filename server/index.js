@@ -4,6 +4,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const rooms = require('./rooms');
+const { generate } = require('./map');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -13,6 +14,11 @@ app.get('/', (req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
 app.get('/screen', (req, res) => res.sendFile(path.join(PUBLIC, 'screen', 'index.html')));
 app.get('/play', (req, res) => res.sendFile(path.join(PUBLIC, 'play', 'index.html')));
 app.get('/health', (req, res) => res.send('ok'));
+// Mapa sencer (amb spawns) per als modes ?fake=1; sense llavor numèrica, una d'aleatòria
+app.get('/debug/map', (req, res) => {
+  const n = Number(req.query.seed);
+  res.json(generate(req.query.seed && Number.isFinite(n) ? n : Date.now()));
+});
 app.get('/favicon.ico', (req, res) => res.status(204).end()); // sense icona: evita el 404 a la consola
 app.use(express.static(PUBLIC));
 

@@ -4,8 +4,16 @@
   var C = window.TK_COLORS;
 
   // Mapa: terra, quadrícula subtil i parets amb vora fosca
+  // Si hi ha biomes.js, fa servir les capes de terra i parets (cau per al darrer map)
+  var cache = { map: null, ground: null, walls: null };
   function drawMap(ctx, map) {
     var t = map.tile, W = map.w * t, H = map.h * t;
+    if (window.makeGroundCanvas && window.makeWallCanvas) {
+      if (cache.map !== map) cache = { map: map, ground: window.makeGroundCanvas(map), walls: window.makeWallCanvas(map) };
+      ctx.drawImage(cache.ground, 0, 0, W, H);
+      ctx.drawImage(cache.walls, 0, 0, W, H);
+      return;
+    }
     ctx.fillStyle = C.floor;
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = C.grid;

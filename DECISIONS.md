@@ -20,3 +20,6 @@ Decisions preses de forma autònoma durant el hackató (la més simple quan hi h
 - **Codis amb I/O al formulari de la web:** no es filtra; /play ja respon "Aquesta sala no existeix".
 - **Tick amb dt real:** a Windows el setInterval de 33 ms anava a ~54 ms; el bucle fa servir el temps real transcorregut (màxim 0,1 s) perquè el joc i el compte enrere tinguin la durada correcta.
 - **Pas a lobby:** un sol lloc (`toLobby` a game.js) atura el bucle i emet `lobby` i `state` amb s:"lobby", perquè pantalla i mòbils tornin a la sala d'espera.
+- **Mapes aleatoris:** `generate(seed)` amb mulberry32; si un mapa no passa les validacions es torna a generar (~10% dels intents). El mapa de cada ronda viu a `room.game.map`; en reconnectar-se, el mòbil rep el map actual.
+- **Proves de posició:** tests/sim.js substitueix les parets per un mapa obert conegut (només vora) per col·locar tancs a posicions fixes; la prova de parets fa servir mapes aleatoris reals.
+- **Captures:** a public/assets/captures/ (per a la web i la presentació), fetes amb el mode ?fake=1.

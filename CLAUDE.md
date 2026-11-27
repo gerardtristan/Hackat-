@@ -12,14 +12,15 @@ Joc ORIGINAL de batalla de tancs vist des de dalt, multijugador en temps real (n
 
 ## Carpetes
 - server/index.js: Express + Socket.IO; rutes /, /screen, /play; /health respon "ok"; serveix public/ estàtic.
-- server/rooms.js: sales, entrada, reconnexió, espera. server/game.js: bucle, física, bales, rondes. server/map.js: mapa fix.
+- server/rooms.js: sales, entrada, reconnexió, espera. server/game.js: bucle, física, bales, rondes. server/map.js: generador de mapes aleatoris amb biomes.
+- public/shared/biomes.js: paletes i textures de terra i parets per bioma (screen i play).
 - public/shared/colors.js, public/shared/draw.js: colors i dibuix comú de mapa, tanc i bala (els fan servir screen, play i web).
 - public/screen/ (index.html, screen.js) · public/play/ (index.html, play.js) · public/index.html, public/landing.css, public/landing.js, public/assets/ (web de la companya).
 - tests/sim.js (prova automàtica amb socket.io-client) · README.md · DECISIONS.md.
 
 ## Regles del joc
 - 2 a 8 jugadors. 8 colors fixos per ordre d'entrada. 9è jugador: join:error "full" ("Sala plena"). Qui entra a mitja ronda espera la següent (waiting:true). Reconnexió pel mateix nom: conserva color i punts. Nom repetit amb el jugador encara connectat: "name_taken".
-- Mapa fix de 24x14 rajoles de 40 px (960x560), amb vora i 6-8 parets interiors simètriques, i 8 punts de sortida.
+- Mapa de 24x14 rajoles de 40 px (960x560), ALEATORI a cada ronda (vegeu "Mapes i biomes"), amb vora, parets interiors amb simetria puntual i 8 punts de sortida.
 - Tanc = cercle de radi 14. Gira a 3 rad/s, avança a 110 px/s. Llisca per les parets (col·lisió X i Y per separat).
 - Bales a 260 px/s, surten a 20 px del centre del tanc. Reboten 1 vegada; al segon impacte desapareixen. Vida màxima 4 s. Màxim 3 bales vives per tanc. 1 impacte mata, també la bala pròpia (ignorada els primers 0,15 s). Bala contra bala: desapareixen totes dues.
 - Ronda: l'últim viu suma 1 punt (si no en queda cap, empat: winner null). Després: 3 s de rètol (round_end), recol·locació i compte enrere de 3 s (countdown) sense poder moure's. Guanya qui arriba primer a 5 punts (game_over). "Tornar a jugar" (game:restart) posa els punts a zero.
@@ -33,13 +34,23 @@ mòbil->servidor     player:join {code,name}     servidor->mòbil     join:ok {i
 servidor->sala      lobby {players:[{id,name,color,score,connected}]}
 pantalla->servidor  game:start {} (mínim 2 jugadors)     pantalla->servidor game:restart {}
 mòbil->servidor     input {turn:-1..1, move:-1..1, fire:bool}  (només quan canvia, com a màxim cada 50 ms; el servidor tracta fire com a flanc false->true)
-servidor->sala      map {w:24,h:14,tile:40,walls:["1111...",...]}  (un cop, a game:start i a cada ronda)
+servidor->sala      map {w:24,h:14,tile:40,walls:["1111...",...],biome,seed,decor:[[tipus,x,y,rot,escala],...]}  (a cada ronda nova, mapa nou)
 servidor->sala      state {t, p:[[id,x,y,angle,alive],...], b:[[x,y],...], s:"lobby"|"countdown"|"playing"|"round_end"|"game_over"}  (30 per segon, x i y enters, angle amb 2 decimals)
 servidor->sala      event {type:"hit",victim,by} | {type:"round_end",winner} | {type:"game_over",winner}
 ```
 - "sala" = la room de Socket.IO amb el codi (pantalla + mòbils). id = identificador del jugador (estable en reconnexions). winner = id del jugador o null.
 - walls: 14 strings de 24 caràcters, "1" = paret, "0" = terra.
 - alive al state: 1 o 0 (o true/false; els clients han d'acceptar tots dos).
+
+## Mapes i biomes (contracte de la millora visual)
+- server/map.js exporta `generate(seed)` -> `{w:24,h:14,tile:40,walls,biome,seed,decor,spawns:[{x,y,angle}x8]}`. Determinista per llavor (PRNG mulberry32). El bioma també surt de la llavor.
+- El missatge `map` és aquest objecte SENSE `spawns`. `GET /debug/map?seed=N` retorna l'objecte sencer (AMB spawns) per als modes ?fake=1.
+- biome: "bosc" | "desert" | "neu" | "ruines" | "volca". walls és l'ÚNIC que compta per a col·lisions; decor és només decoratiu.
+- decor: 25-50 elements `[tipus, x, y, rot, escala]` (x,y en px del món, rot en radians, escala ~0.6-1.4), només sobre terra i lluny dels spawns. Tipus possibles: "matoll","herba","bolet","tronc","roca","cactus","crater","petjades","bassal","runa","ferralla","esquerda". Els clients han de dibuixar un tipus desconegut com una taca petita genèrica (mai petar).
+- Validacions del mapa: vora tancada; parets interiors amb simetria puntual (walls[r][c] === walls[13-r][23-c]); tot el terra connectat; cap passadís de menys de 2 rajoles (cada rajola de terra pertany a almenys un quadrat 2x2 de terra); parets interiors entre el 12% i el 22% de les 22x12 rajoles interiors; 8 spawns sobre terra (el cercle de radi 14 no toca paret), a >= 160 px entre ells, mirant cap al centre. 500 llavors en < 1 s.
+- game.js guarda el mapa de la ronda a `room.game.map` i les col·lisions (tancs i bales) llegeixen `room.game.map.walls`. A cada newRound: `generate(Date.now() + ronda)`, tancs als spawns nous, emet el map nou.
+- public/shared/biomes.js (classic script, globals): `window.BIOMES[nom] = {terra, terra2, paret, paretTop, cel, boira, decorColors:[...], nomCatala}`, `window.makeGroundCanvas(map)` -> canvas 960x560 amb el terra (soroll procedural), `window.makeWallCanvas(map)` -> canvas 960x560 transparent amb les parets i les seves ombres. Sense imatges externes. Funciona amb qualsevol bioma (desconegut -> "bosc").
+- Pantalla: vista zenital realista (capa estàtica pre-renderitzada per mapa, efectes, ambient per bioma). Mòbil: càmera 3D en primera persona amb Three.js r128 (cdnjs, global), amb el periscopi 2D com a reserva si no hi ha WebGL.
 
 ## Estil
 - Fons #14161a, terra #2e3a2a amb quadrícula subtil, parets #c9b48a amb vora fosca, accent #ffcc33.
