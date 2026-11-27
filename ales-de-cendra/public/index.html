@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Ales de Cendra</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Russo+One&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #14161a; color: #eee; font-family: Inter, sans-serif; text-align: center; }
+    h1 { font-family: "Russo One", sans-serif; color: #ffcc33; }
+    input { padding: 14px; border-radius: 6px; border: 0; width: 6em; text-align: center; font: 600 18px Inter, sans-serif; text-transform: uppercase; }
+    a, button { border: 0; font: inherit; cursor: pointer; display: inline-block; margin: 8px; padding: 14px 24px; border-radius: 6px; background: #ffcc33; color: #14161a; font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ales de Cendra</h1>
+    <p>Combat aeri al projector. El teu mòbil és la cabina.</p>
+    <a href="/ales/screen">Crear partida</a>
+    <form action="/ales/play">
+      <input name="code" maxlength="4" placeholder="CODI" autocapitalize="characters" oninput="this.value=this.value.toUpperCase()">
+      <button>Uneix-te</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+*.log
+.env
+*.pdf
+.claude/settings.local.json

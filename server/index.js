@@ -25,5 +25,7 @@ app.use(express.static(PUBLIC));
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 5000 }); // detecta mòbils perduts en ~15 s
 rooms.attach(io);
+// Ales de Cendra, el segon joc de la web: tot sota /ales i el namespace "/ales"
+require('../ales-de-cendra/server').mount(app, io);
 
 server.listen(PORT, () => console.log(`Tankada a http://localhost:${PORT}`));

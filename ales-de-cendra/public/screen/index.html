@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ales de Cendra · Pantalla</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Russo+One&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #14161a; color: #e9e6dc; font-family: 'Inter', sans-serif; overflow: hidden; }
+    h1, h2, .code, button { font-family: 'Russo One', sans-serif; }
+    .hidden { display: none !important; }
+    #mute { position: fixed; right: 12px; bottom: 12px; z-index: 20; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+      background: #2a2d33; color: #e9e6dc; border: 0; border-radius: 6px; cursor: pointer; opacity: .8; }
+    #mute:hover, #mute:focus-visible { opacity: 1; }
+    #status { z-index: 20; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #2a2d33; padding: 8px 16px; border-radius: 6px; font-size: 18px; }
+
+    /* Sala d'espera */
+    #lobby { height: 100%; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 48px; align-items: center; }
+    .logo { color: #ffcc33; font-size: 40px; letter-spacing: 4px; margin: 0 0 24px; }
+    .label { font-size: 22px; opacity: .7; margin: 0; }
+    .code { font-size: 180px; line-height: 1; color: #ffcc33; letter-spacing: 16px; margin: 8px 0 24px; }
+    .join { font-size: 26px; margin: 0 0 24px; }
+    .join b { color: #ffcc33; }
+    #qr, #qr2 { background: #fff; padding: 12px; border-radius: 6px; display: inline-block; }
+    #qr img, #qr canvas, #qr2 img, #qr2 canvas { display: block; }
+    h2 { font-size: 32px; margin: 0 0 16px; }
+    .list { list-style: none; padding: 0; margin: 0 0 32px; display: grid; gap: 10px; }
+    .list li { display: flex; align-items: center; gap: 14px; background: #1f2227; border-radius: 6px; padding: 12px 16px; font-size: 26px; }
+    .list li.off { opacity: .35; filter: grayscale(1); }
+    .list .sw { width: 28px; height: 28px; border-radius: 6px; flex: none; }
+    .list .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .list .pts { color: #ffcc33; font-weight: 700; }
+    .empty { opacity: .5; font-size: 22px; }
+    .big { background: #ffcc33; color: #14161a; border: 0; border-radius: 6px; font-size: 32px; padding: 18px 48px; cursor: pointer; }
+    .big:disabled { background: #3a3d44; color: #8a8d94; cursor: not-allowed; }
+    .hint { font-size: 18px; opacity: .6; margin-top: 12px; }
+
+    /* Partida: canvas 3D a tota la pantalla i capes HTML a sobre */
+    #game { position: fixed; inset: 0; }
+    #canvas { width: 100%; height: 100%; display: block; }
+    #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    .tag { position: absolute; transform: translate(-50%, -100%); font: 600 15px Inter, sans-serif; white-space: nowrap; color: #f4f1e6;
+      text-shadow: 0 1px 2px #000, 0 0 6px #000; border-bottom: 3px solid; padding-bottom: 2px; }
+    #side { position: absolute; top: 16px; left: 16px; width: 260px; background: rgba(20,22,26,.72); border-radius: 6px; padding: 14px; }
+    .small-code { font-family: 'Russo One', sans-serif; font-size: 20px; margin: 0 0 10px; }
+    .small-code b { color: #ffcc33; letter-spacing: 3px; }
+    #qr2 { padding: 6px; margin-bottom: 12px; }
+    #score { margin: 0; gap: 6px; }
+    #score li { font-size: 18px; padding: 8px 10px; gap: 10px; cursor: pointer; }
+    #score li.sel { outline: 2px solid #ffcc33; }
+    #score .sw { width: 18px; height: 18px; }
+    #score .pts { font-family: 'Russo One', sans-serif; font-size: 22px; }
+    .keys { font-size: 13px; opacity: .6; margin: 10px 0 0; }
+    #feed { position: absolute; top: 16px; right: 16px; display: grid; gap: 6px; justify-items: end; pointer-events: none; }
+    #feed div { background: rgba(20,22,26,.75); border-radius: 6px; padding: 6px 12px; font-size: 18px; font-weight: 600; }
+    #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+      font-family: 'Russo One', sans-serif; font-size: 96px; color: #ffcc33; text-align: center; text-shadow: 0 4px 0 #000, 0 0 24px rgba(0,0,0,.8); }
+    #final { position: absolute; inset: 0; background: rgba(20,22,26,.9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+    #final .label { font-size: 32px; }
+    #winner { font-family: 'Russo One', sans-serif; font-size: 140px; line-height: 1; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="status" class="hidden">Despertant el servidor...</div>
+  <button id="mute" type="button"></button>
+
+  <section id="lobby">
+    <div>
+      <h1 class="logo">ALES DE CENDRA</h1>
+      <p class="label">Codi de la sala</p>
+      <div class="code" id="code">····</div>
+      <p class="join">Entra a <b id="url"></b> i escriu el codi</p>
+      <div id="qr"></div>
+    </div>
+    <div>
+      <h2>Pilots</h2>
+      <ul id="players" class="list"></ul>
+      <button id="start" class="big" disabled>Començar</button>
+      <p class="hint" id="hint">Calen 2 pilots connectats</p>
+    </div>
+  </section>
+
+  <section id="game" class="hidden">
+    <canvas id="canvas"></canvas>
+    <div id="labels"></div>
+    <aside id="side">
+      <p class="small-code">Sala <b id="code2"></b></p>
+      <div id="qr2"></div>
+      <ul id="score" class="list"></ul>
+      <p class="keys">1-8: segueix un avió · 0: vista general</p>
+    </aside>
+    <div id="feed"></div>
+    <div id="banner"></div>
+    <div id="final" class="hidden">
+      <p class="label">Guanya la partida</p>
+      <div id="winner"></div>
+      <button id="restart" class="big">Tornar a jugar</button>
+    </div>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/ales/shared/terrain.js"></script>
+  <script src="/ales/shared/colors.js"></script>
+  <script src="/ales/shared/plane.js"></script>
+  <script src="/ales/shared/scene.js"></script>
+  <script src="/ales/screen/screen.js"></script>
+</body>
+</html>

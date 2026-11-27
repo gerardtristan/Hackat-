@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14161a">
+  <title>Ales de Cendra · Cabina</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Russo+One&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #14161a; --accent: #ffcc33; --me: #ffcc33; --text: #f2f2f2; --muted: #8a8f99; --line: #2a2e35; }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font: 16px/1.4 Inter, system-ui, sans-serif; }
+    body { min-height: 100dvh; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
+    h1, .big { font-family: "Russo One", sans-serif; font-weight: 400; letter-spacing: .04em; }
+
+    .screen { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 16px;
+      padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; }
+
+    /* Formulari d'entrada */
+    .logo { font-size: 36px; color: var(--accent); text-align: center; }
+    .sub { text-align: center; color: var(--muted); }
+    form { display: flex; flex-direction: column; gap: 12px; }
+    label { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    input { width: 100%; margin-top: 6px; padding: 12px; font: 600 18px Inter, sans-serif; /* >=16px: iOS no fa zoom */
+      color: var(--text); background: #1d2026; border: 2px solid var(--line); border-radius: 6px; outline: none; }
+    input:focus { border-color: var(--accent); }
+    #code { font-family: "Russo One", sans-serif; font-size: 28px; letter-spacing: .4em; text-align: center; text-transform: uppercase; }
+    button { font: 400 22px "Russo One", sans-serif; color: var(--bg); background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+    #joinBtn { padding: 18px; font-size: 28px; }
+    button:disabled { opacity: .5; }
+    .error { min-height: 1.4em; color: #ff6b6b; font-weight: 600; text-align: center; }
+
+    /* Espera, tenyida amb el meu color */
+    #wait { text-align: center; align-items: center; }
+    #wait svg { width: 140px; fill: var(--me); }
+    #waitName { font-size: 34px; color: var(--me); word-break: break-word; }
+    #waitScore { font: 400 22px "Russo One", sans-serif; color: var(--me); }
+    #players { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    #players li { padding: 4px 10px; border-radius: 6px; background: #1d2026; font-size: 14px; }
+    #players li.off { opacity: .4; }
+    #players i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+    /* Bloqueig total de gestos fora del formulari */
+    html.locked, html.locked body { height: 100dvh; overflow: hidden; touch-action: none; overscroll-behavior: none;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+    /* Cabina: canvas 3D, marc SVG, mira i HUD a sobre */
+    #game { position: fixed; inset: 0; height: 100dvh; background: var(--bg); touch-action: none; overflow: hidden; }
+    #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #gl.dead { filter: grayscale(.7) brightness(.8); }
+    #frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #cross { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none;
+      border: 2px solid rgba(255,204,51,.85); border-radius: 50%; box-shadow: 0 0 4px #000; }
+    #cross::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+      border-radius: 50%; background: var(--accent); }
+    #game.out #cross, #game.out #frame, #game.out #compass, #game.out #alt, #game.out #pups, #game.out #arrows { display: none; }
+    #hud { position: absolute; top: 0; left: 0; right: 0; padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+      display: flex; justify-content: space-between; align-items: flex-start; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; }
+    #hudName { color: var(--me); font-size: 18px; }
+    #hudScore { color: var(--me); font: 400 20px "Russo One", sans-serif; }
+    #hudTop { display: flex; gap: 8px; }
+    #recenter, #mode { pointer-events: auto; padding: 8px 12px; font-size: 14px; background: rgba(20,22,26,.7); color: var(--text); border: 2px solid var(--line); }
+    #recenter.on { border-color: var(--accent); color: var(--accent); }
+    #mode.gyro { border-color: var(--accent); }
+    #board { list-style: none; padding: 4px 0 0; font-size: 12px; line-height: 1.35; }
+    #board i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+    #board b { margin-left: 6px; }
+    /* Brúixola: franja que es desplaça amb transform (sense reflow) */
+    #compass { position: absolute; left: 50%; top: calc(max(6px, env(safe-area-inset-top)) + 42px); width: 240px; height: 22px; margin-left: -120px;
+      overflow: hidden; pointer-events: none; contain: strict; border-bottom: 2px solid rgba(255,255,255,.25);
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); }
+    #compass::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 2px; height: 8px; margin-left: -1px; background: var(--accent); }
+    #strip { position: absolute; left: 120px; top: 0; height: 100%; will-change: transform; }
+    #strip span { position: absolute; top: 0; width: 30px; margin-left: -15px; text-align: center; font: 600 13px Inter, sans-serif; text-shadow: 0 1px 2px #000; }
+    #strip span.c { color: var(--accent); font-weight: 800; }
+    #alt { position: absolute; right: max(18px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 34px); text-align: right;
+      font: 600 12px Inter, sans-serif; color: var(--muted); text-shadow: 0 1px 3px #000; pointer-events: none; contain: content; }
+    #alt b { display: block; font: 400 20px "Russo One", sans-serif; color: var(--text); }
+    #terra { position: absolute; left: 0; right: 0; top: 62%; text-align: center; font: 400 26px "Russo One", sans-serif; color: #ff3b3b;
+      text-shadow: 0 2px 6px #000; pointer-events: none; }
+    #burn { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 40px 14px rgba(255,40,20,.85); opacity: 0; }
+    #burn.on { animation: batec .6s ease-in-out infinite alternate; }
+    @keyframes batec { from { opacity: .25; } to { opacity: 1; } }
+    #pups { position: absolute; left: 0; right: 0; bottom: 15%; display: flex; gap: 6px; justify-content: center; pointer-events: none; }
+    #pups span { padding: 3px 8px; border-radius: 6px; font: 400 13px "Russo One", sans-serif; color: #14161a; }
+    #arrows i { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -10px 0 0 -9px; pointer-events: none;
+      border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 18px solid currentColor;
+      filter: drop-shadow(0 0 2px #000); will-change: transform; }
+    #toast { position: fixed; left: 50%; top: 34%; z-index: 9; transform: translateX(-50%); max-width: 80vw; padding: 8px 14px; border-radius: 6px;
+      background: rgba(20,22,26,.85); border: 2px solid var(--accent); font: 400 18px "Russo One", sans-serif; text-align: center; pointer-events: none; }
+    #msg { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font: 400 clamp(24px, 9dvh, 48px) "Russo One", sans-serif;
+      color: var(--text); text-shadow: 0 2px 8px #000; pointer-events: none; padding: 0 20%; }
+    #msg.num { font-size: clamp(70px, 32dvh, 160px); color: var(--accent); top: 18%; }
+    #warn { position: absolute; left: 0; right: 0; bottom: 24%; text-align: center; font: 400 22px "Russo One", sans-serif;
+      color: #ff7a1a; text-shadow: 0 2px 6px #000; pointer-events: none; }
+    #fire { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+      width: min(150px, 38dvh); aspect-ratio: 1; border-radius: 50%; background: var(--me); color: #fff; font-size: 30px;
+      text-shadow: 0 2px 0 rgba(0,0,0,.5); box-shadow: 0 6px 0 rgba(0,0,0,.4); opacity: .9; }
+    #fire.on { transform: translateY(4px) scale(.95); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
+    #ext { position: absolute; right: calc(max(18px, env(safe-area-inset-right)) + min(150px, 38dvh) + 14px); bottom: max(18px, env(safe-area-inset-bottom));
+      width: min(84px, 24dvh); aspect-ratio: 1; border-radius: 50%; background: #e8e8e8; color: #c62828; font-size: 11px; line-height: 1.1;
+      box-shadow: 0 4px 0 rgba(0,0,0,.4); opacity: .9; }
+    #ext b { display: block; font-size: 26px; }
+    #ext.on { transform: translateY(3px) scale(.95); }
+    #ext.empty { opacity: .35; }
+    #joyBase { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+    #joyBase::before { content: ""; position: absolute; left: -90px; top: -90px; width: 180px; height: 180px;
+      border-radius: 50%; border: 2px solid rgba(255,255,255,.25); }
+    #joyKnob { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%; background: var(--me); opacity: .6; }
+    #rotate { display: none; }
+    @media (orientation: portrait) {
+      #rotate { display: flex; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
+        background: var(--bg); color: var(--accent); font: 400 32px "Russo One", sans-serif; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 1. Entrada -->
+  <section id="join" class="screen">
+    <h1 class="logo">ALES DE CENDRA</h1>
+    <p class="sub">Entra a la sala del projector</p>
+    <form id="joinForm" autocomplete="off">
+      <label>Codi
+        <input id="code" maxlength="4" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="ABCD" required>
+      </label>
+      <label>Nom
+        <input id="name" maxlength="12" autocapitalize="words" spellcheck="false" placeholder="El teu nom" required>
+      </label>
+      <button id="joinBtn" type="submit">JUGAR</button>
+      <p id="error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- 2. Espera -->
+  <section id="wait" class="screen" hidden>
+    <!-- silueta d'avió vista des de dalt, del meu color -->
+    <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 L56 30 L96 52 L96 60 L56 50 L54 80 L68 90 L68 96 L50 91 L32 96 L32 90 L46 80 L44 50 L4 60 L4 52 L44 30 Z"/></svg>
+    <h1 id="waitName" class="big"></h1>
+    <p id="waitMsg"></p>
+    <p><span id="waitScore">0</span> punts</p>
+    <ul id="players"></ul>
+  </section>
+
+  <!-- 3. Cabina -->
+  <section id="game" hidden>
+    <canvas id="gl"></canvas>
+    <!-- marc de la cabina: muntants laterals, travesser i tauler -->
+    <svg id="frame" viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="#0b0c0f" fill-opacity=".85">
+        <path d="M0 0 H5 L12 56 H0 Z"/><path d="M100 0 H95 L88 56 H100 Z"/>
+        <path d="M0 0 H100 V1.6 Q50 4 0 1.6 Z"/>
+        <path d="M0 56 V49 Q50 42 100 49 V56 Z"/>
+      </g>
+    </svg>
+    <div id="burn"></div>
+    <div id="cross"></div>
+    <div id="arrows"></div>
+    <div id="hud">
+      <div><span id="hudName" class="big"></span><ul id="board"></ul></div>
+      <div id="hudTop">
+        <button id="mode" type="button" data-ctl="mode">JOYSTICK</button>
+        <button id="recenter" type="button" data-ctl="recenter">RECENTRAR</button>
+      </div>
+      <span><b id="hudScore">0</b> punts</span>
+    </div>
+    <div id="compass"><div id="strip"></div></div>
+    <div id="alt"><b id="altY">0</b>ALTURA<b id="altG">0</b>SOBRE TERRA</div>
+    <div id="terra" hidden>Terra!</div>
+    <div id="pups"><span id="pu2" hidden>ESCUT</span><span id="pu4" hidden>TURBO</span><span id="pu8" hidden>TRIPLE</span></div>
+    <div id="msg"></div>
+    <div id="warn"></div>
+    <div id="joyBase" hidden><div id="joyKnob"></div></div>
+    <button id="ext" type="button" data-ctl="ext"><b id="extN">2</b>EXTINTOR</button>
+    <button id="fire" type="button" data-ctl="fire">FOC</button>
+    <div id="rotate">Gira el mòbil</div>
+  </section>
+  <div id="toast" hidden></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/ales/shared/terrain.js"></script>
+  <script src="/ales/shared/colors.js"></script>
+  <script src="/ales/shared/plane.js"></script>
+  <script src="/ales/shared/scene.js"></script>
+  <script src="/ales/play/controls.js"></script>
+  <script src="/ales/play/play.js"></script>
+</body>
+</html>
